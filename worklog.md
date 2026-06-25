@@ -127,3 +127,20 @@ Work Log:
 Stage Summary:
 - 冲刺撞人击杀窗口逻辑已存在且正确：`resolveDashCollisions` 设置 `other.lastHitBy=dasher.id` + `lastHitLeft=4s`，被撞者4秒内死亡计入冲刺者击杀。
 - 无代码改动；本次为代码审查确认。lint 通过，dev server 正常。
+
+---
+Task ID: 6
+Agent: Z.ai Code (main)
+Task: 1) 冲刺撞人时被撞玩家速度改为 v_hit = d.vx × 0.6（d.vx 为突刺者撞击瞬间速度）+ 固定向上 -150px/s；2) 拖尾变宽 + 深紫色。不测试。
+
+Work Log:
+- 修改 `src/app/page.tsx` 两处：
+  1. **被撞玩家速度**（`resolveDashCollisions`）：撞击瞬间先取 `dasherVx = dasher.vx`（即 face·dashSpeed(t)），再 `endDash`；被撞者 `other.vx = dasherVx * 0.6`（含方向，自动跟随突刺朝向），`other.vy = -150`（固定向上，替代原 `-DASH_HIT_PUSH_Y=220`）。移除不再使用的 `impactSpeed` 变量和 `DASH_HIT_PUSH_Y` 常量。
+  2. **拖尾特效**（`renderPlayerBody`）：`h-2.5 w-36 bg-purple-500`（10px×36px 紫色）→ `h-3.5 w-52 bg-purple-800`（14px×52px 深紫色），top 微调 22→20。
+- `bun run lint` → 0 error / 0 warning。
+- 按要求未做测试。
+
+Stage Summary:
+- 被撞速度公式：v_hit = d.vx × 0.6（d.vx 为突刺者撞击瞬间水平速度，含朝向方向），vy = -150px/s。
+- 拖尾：深紫色（bg-purple-800）加宽（h-3.5=14px 高 × 52px 宽）。
+- 清理：移除未使用的 DASH_HIT_PUSH_Y 常量与 impactSpeed 变量。

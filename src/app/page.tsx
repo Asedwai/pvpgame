@@ -126,7 +126,6 @@ const DASH_END_SPEED = 340;
 const DASH_DURATION = (1 - Math.sqrt(DASH_END_SPEED / DASH_INIT_SPEED)) / 2;
 const DASH_COOLDOWN = 2.5;
 const DASH_HIT_STUN = 0.5;
-const DASH_HIT_PUSH_Y = 220;
 
 const KILL_CREDIT_TIME = 4;
 const MAX_PLAYERS = 6;
@@ -900,20 +899,22 @@ function processCombat(actor: PlayerState, players: PlayerState[], input: InputS
 
 function resolveDashCollisions(players: PlayerState[]) {
   // A dashing player who overlaps another player rams them: the dash ends, both
-  // are stunned, and the victim is knocked back in the dash direction.
+  // are stunned, and the victim is knocked back.
   for (const dasher of players) {
     if (dasher.dashLeft <= 0) continue;
     for (const other of players) {
       if (other.id === dasher.id) continue;
       if (!overlap(dasher, other)) continue;
-      const impactSpeed = dashSpeed(dasher);
+      // d.vx at the instant of impact is the dash velocity (face * dashSpeed(t));
+      // the victim inherits 0.6 of it plus a fixed upward pop.
+      const dasherVx = dasher.vx;
       endDash(dasher);
       dasher.stunLeft = DASH_HIT_STUN;
       dasher.vx *= 0.4;
       other.stunLeft = DASH_HIT_STUN;
       other.hookPullLeft = 0;
-      other.vx = dasher.face * Math.max(impactSpeed, MOVE_SPEED);
-      other.vy = -DASH_HIT_PUSH_Y;
+      other.vx = dasherVx * 0.6;
+      other.vy = -150;
       other.lastHitBy = dasher.id;
       other.lastHitLeft = KILL_CREDIT_TIME;
       break;
@@ -2079,8 +2080,8 @@ export default function Home() {
         )}
         {pl.dashFx > 0 && (
           <div
-            className="pointer-events-none absolute h-2.5 rounded-full bg-purple-500"
-            style={{ width: 36, left: px + (pl.face > 0 ? -36 : PLAYER_W), top: py + 22 }}
+            className="pointer-events-none absolute h-3.5 rounded-full bg-purple-800"
+            style={{ width: 52, left: px + (pl.face > 0 ? -52 : PLAYER_W), top: py + 20 }}
           />
         )}
         {pl.stunLeft > 0 && (
