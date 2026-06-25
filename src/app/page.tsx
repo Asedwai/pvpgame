@@ -519,6 +519,9 @@ function respawnPlayer(player: PlayerState, map: ArenaMap) {
   player.y = spawn.y - 260;
   player.vx = 0;
   player.vy = 0;
+  // Respawn fully resets every skill cooldown so the player can fight back immediately.
+  player.punchCd = 0;
+  player.hookCd = 0;
   player.stunLeft = 0;
   player.lastHitBy = null;
   player.lastHitLeft = 0;
@@ -874,17 +877,23 @@ function processCombat(actor: PlayerState, players: PlayerState[], input: InputS
     actor.hookFx = 0.2;
     const target = pickTarget(actor, players, HOOK_RANGE, 76);
     if (target) {
-      // Hooking a dashing player interrupts their dash (and starts its cooldown);
-      // the hook's stun + pull then apply normally.
-      if (target.dashLeft > 0) endDash(target);
-      target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
-      target.hookTargetY = actor.y;
-      target.hookPullLeft = HOOK_PULL_TIME;
-      target.vx = 0;
-      target.vy = 0;
-      target.stunLeft = HOOK_STUN;
-      target.lastHitBy = actor.id;
-      target.lastHitLeft = KILL_CREDIT_TIME;
+      // Hooking a dashing player interrupts their dash (and starts its cooldown),
+      // but the pull is ignored — only the stun lands.
+      if (target.dashLeft > 0) {
+        endDash(target);
+        target.stunLeft = HOOK_STUN;
+        target.lastHitBy = actor.id;
+        target.lastHitLeft = KILL_CREDIT_TIME;
+      } else {
+        target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
+        target.hookTargetY = actor.y;
+        target.hookPullLeft = HOOK_PULL_TIME;
+        target.vx = 0;
+        target.vy = 0;
+        target.stunLeft = HOOK_STUN;
+        target.lastHitBy = actor.id;
+        target.lastHitLeft = KILL_CREDIT_TIME;
+      }
     }
   }
 }
@@ -2070,8 +2079,8 @@ export default function Home() {
         )}
         {pl.dashFx > 0 && (
           <div
-            className="pointer-events-none absolute h-1.5 rounded-full bg-cyan-400/70"
-            style={{ width: 80, left: px + (pl.face > 0 ? -80 : PLAYER_W), top: py + 24 }}
+            className="pointer-events-none absolute h-2.5 rounded-full bg-purple-500"
+            style={{ width: 36, left: px + (pl.face > 0 ? -36 : PLAYER_W), top: py + 22 }}
           />
         )}
         {pl.stunLeft > 0 && (

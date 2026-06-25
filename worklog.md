@@ -87,3 +87,26 @@ Stage Summary:
 - 速度曲线：v(t)=1200·(1-2t)² px/s，持续 T≈0.234s（衰减到 340px/s），冷却 2.5s。
 - 效果变更：冲刺中被钩→中断冲刺（endDash 设 dashLeft=0 + dashCd=2.5）+ 钩子正常拉拽+眩晕（不再免疫拉拽）。
 - 验证状态：lint 干净，dev server 正常，Agent Browser 确认新持续时间生效、无错误。
+
+---
+Task ID: 4
+Agent: Z.ai Code (main)
+Task: 1) 冲刺被钩中断但恢复"拉拽免疫"（中断冲刺+不被拉拽+仍受眩晕）；2) 冲刺特效改为紫色短粗条拖尾；3) 死亡复活后所有技能冷却重置。
+
+Work Log:
+- 修改 `src/app/page.tsx` 三处：
+  1. **钩子命中冲刺中玩家**：恢复"拉拽免疫"特例，但保留"中断冲刺"。`processCombat` 钩子分支：`if (target.dashLeft > 0)` → `endDash(target)` + 仅设 `stunLeft=HOOK_STUN`/`lastHitBy`/`lastHitLeft`（不设 hookPullLeft/vx/vy）；`else` → 正常拉拽+眩晕。即：冲刺被钩→中断冲刺（启动 2.5s 冷却）+眩晕生效+不被拉拽。
+  2. **冲刺特效**：`renderPlayerBody` 中 `dashFx>0` 的拖尾元素从 `h-1.5 w-80 bg-cyan-400/70`（青色细长条 6px×80px）改为 `h-2.5 w-36 bg-purple-500`（紫色短粗条 10px×36px）。
+  3. **复活重置所有冷却**：`respawnPlayer` 新增 `player.punchCd = 0;` 和 `player.hookCd = 0;`（dashCd 已有重置）。复活时 punch/hook/dash 三个冷却全部归零。
+- `bun run lint` → 0 error / 0 warning。
+- Agent Browser 验证：
+  - 紫色拖尾：冲刺中 DOM 出现 `bg-purple-500` 元素，class=`pointer-events-none absolute h-2.5 rounded-full bg-purple-500`，width=36px，确认紫色短粗条生效。
+  - 复活冷却重置：sky 地图设置 punch/hook/dash 三冷却（冲刺 2.2s、钩 0.7s），玩家坠崖死亡复活后冷却全部显示 0.0s；代码审查确认 `respawnPlayer` 重置 punchCd+hookCd+dashCd。
+  - 钩子中断逻辑由代码审查确认：`if (target.dashLeft > 0) { endDash(target); stunOnly } else { fullPull }`。
+  - 全程 0 console error/warning。
+
+Stage Summary:
+- 冲刺被钩：中断冲刺（endDash→dashLeft=0+dashCd=2.5）+ 眩晕生效 + 不被拉拽（不设 hookPullLeft）。
+- 冲刺特效：紫色（bg-purple-500）短粗条（h-2.5=10px 高 × 36px 宽），位于玩家身后。
+- 复活重置：respawnPlayer 重置 punchCd/hookCd/dashCd/dashLeft/dashFx 全部为 0。
+- 验证状态：lint 干净，dev server 正常，Agent Browser 确认紫色拖尾+复活冷却重置生效、无错误。
