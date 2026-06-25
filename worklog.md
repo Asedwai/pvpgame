@@ -64,3 +64,26 @@ Stage Summary:
 - 冲刺速度曲线：v(t)=1200·(1-t)² px/s（t 为已冲刺秒数），持续 T≈0.468s（衰减到 340），冷却 2.5s（冲刺结束后任何中断方式均启动）。
 - 四项效果全部实现：① 冲刺期间 A/D/W 失效、水平速度由冲刺接管；② 撞墙（平台水平碰撞/兜底穿墙/地图边界）→中断+冷却；③ 撞人→双方 0.5s 眩晕、被撞者获得 `face·max(impact,340)` 速度+上抛、计入击杀归属、冲刺者速度衰减 0.4；④ 冲刺中被钩→不被拉拽（不设 hookPullLeft/vx/vy）但仍受 HOOK_STUN 眩晕。
 - 验证状态：lint 干净，dev server 正常，Agent Browser 确认位移/冷却/撞墙中断/UI 全部可用；A/D/W 锁定与钩子免疫由代码审查确认正确。
+
+---
+Task ID: 3
+Agent: Z.ai Code (main)
+Task: 修改冲刺速度公式为 v(t)=1200(1-2t)²；修改冲刺效果：冲刺中被别人勾会中断冲刺。
+
+Work Log:
+- 修改 `src/app/page.tsx` 两处：
+  1. **速度公式** `(1-t)²` → `(1-2t)²`：
+     - `dashSpeed()` 返回 `DASH_INIT_SPEED * (1 - 2 * t) * (1 - 2 * t)`。
+     - `DASH_DURATION` 由 `1 - √(340/1200)` (≈0.468s) 改为 `(1 - √(340/1200)) / 2` (≈0.234s)，即速度衰减到 340px/s 的时间减半。
+     - 更新常量注释。
+  2. **冲刺被钩中断**：移除 `processCombat` 钩子分支中"冲刺中拉拽免疫但仍眩晕"的特例，改为钩子命中 `target.dashLeft > 0` 时先 `endDash(target)`（中断冲刺+启动 2.5s 冷却），再正常施加钩子全套效果（hookPullLeft 拉拽 + HOOK_STUN 眩晕 + vx/vy 清零）。下一物理步：dashLeft=0（无冲刺）、hookPullLeft>0（拉拽接管）、stunLeft>0（输入禁用），冲刺被中断且玩家被拉+晕。
+- `bun run lint` → 0 error / 0 warning。
+- Agent Browser 验证：
+  - 新持续时间确认：t≈400ms 时冲刺冷却显示 2.0s（冲刺已在 ~250ms 结束并启动冷却）。旧公式 (T≈0.468s) 在 400ms 时冲刺仍进行中会显示 0.0s —— 非 0 值确认新公式 T≈0.234s 生效。
+  - 全程 0 console error/warning，无 hydration 问题。
+  - 钩子中断逻辑由代码审查确认：`if (target.dashLeft > 0) endDash(target)` 在施加 hookPullLeft/stunLeft 之前执行。
+
+Stage Summary:
+- 速度曲线：v(t)=1200·(1-2t)² px/s，持续 T≈0.234s（衰减到 340px/s），冷却 2.5s。
+- 效果变更：冲刺中被钩→中断冲刺（endDash 设 dashLeft=0 + dashCd=2.5）+ 钩子正常拉拽+眩晕（不再免疫拉拽）。
+- 验证状态：lint 干净，dev server 正常，Agent Browser 确认新持续时间生效、无错误。

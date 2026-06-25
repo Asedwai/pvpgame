@@ -117,13 +117,13 @@ const PUNCH_COOLDOWN = 1.0;
 const HOOK_COOLDOWN = 1.6;
 const HOOK_PULL_TIME = 0.12;
 
-// Dash skill (L key): burst forward at 1200px/s. Speed decays as v(t) = 1200*(1-t)^2
+// Dash skill (L key): burst forward at 1200px/s. Speed decays as v(t) = 1200*(1-2t)^2
 // with t = elapsed seconds. The dash ends when speed decays to ~MOVE_SPEED (340),
-// which solves to DASH_DURATION ≈ 0.468s. The 2.5s cooldown starts whenever the
-// dash ends (natural expiry, wall/skill/player-collision interruption).
+// which solves to DASH_DURATION ≈ 0.234s. The 2.5s cooldown starts whenever the
+// dash ends (natural expiry, wall/skill/hook/player-collision interruption).
 const DASH_INIT_SPEED = 1200;
 const DASH_END_SPEED = 340;
-const DASH_DURATION = 1 - Math.sqrt(DASH_END_SPEED / DASH_INIT_SPEED);
+const DASH_DURATION = (1 - Math.sqrt(DASH_END_SPEED / DASH_INIT_SPEED)) / 2;
 const DASH_COOLDOWN = 2.5;
 const DASH_HIT_STUN = 0.5;
 const DASH_HIT_PUSH_Y = 220;
@@ -624,7 +624,7 @@ function dashSpeed(player: PlayerState): number {
   if (player.dashLeft <= 0) return 0;
   const elapsed = Math.max(0, DASH_DURATION - player.dashLeft);
   const t = Math.min(DASH_DURATION, elapsed);
-  return DASH_INIT_SPEED * (1 - t) * (1 - t);
+  return DASH_INIT_SPEED * (1 - 2 * t) * (1 - 2 * t);
 }
 
 function endDash(player: PlayerState) {
@@ -874,21 +874,17 @@ function processCombat(actor: PlayerState, players: PlayerState[], input: InputS
     actor.hookFx = 0.2;
     const target = pickTarget(actor, players, HOOK_RANGE, 76);
     if (target) {
-      if (target.dashLeft > 0) {
-        // Hooking a dashing player: the pull is ignored, but the stun still lands.
-        target.stunLeft = HOOK_STUN;
-        target.lastHitBy = actor.id;
-        target.lastHitLeft = KILL_CREDIT_TIME;
-      } else {
-        target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
-        target.hookTargetY = actor.y;
-        target.hookPullLeft = HOOK_PULL_TIME;
-        target.vx = 0;
-        target.vy = 0;
-        target.stunLeft = HOOK_STUN;
-        target.lastHitBy = actor.id;
-        target.lastHitLeft = KILL_CREDIT_TIME;
-      }
+      // Hooking a dashing player interrupts their dash (and starts its cooldown);
+      // the hook's stun + pull then apply normally.
+      if (target.dashLeft > 0) endDash(target);
+      target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
+      target.hookTargetY = actor.y;
+      target.hookPullLeft = HOOK_PULL_TIME;
+      target.vx = 0;
+      target.vy = 0;
+      target.stunLeft = HOOK_STUN;
+      target.lastHitBy = actor.id;
+      target.lastHitLeft = KILL_CREDIT_TIME;
     }
   }
 }
