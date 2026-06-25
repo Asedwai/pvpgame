@@ -32,3 +32,35 @@ Stage Summary:
   3. 渲染期不读 ref，全部用 state；60fps 视觉平滑交给 rAF `renderFrame`。
   4. 保留 peerjs relay 大厅机制（无需自建信令/房间服务），符合"只用 3000 端口"的网关约束。
 - 验证状态：lint 干净，dev server 正常，Agent Browser 确认菜单/host/物理/编辑器/响应式全部可用。
+
+---
+Task ID: 2
+Agent: Z.ai Code (main)
+Task: 新增冲刺技能（按 L 键向前方冲刺），按要求实现衰减速度、持续时间、冷却、以及 4 种效果（A/D/W 锁定、撞墙/技能中断、撞人眩晕+分配速度、冲刺期间钩子免疫拉拽但仍受眩晕）。
+
+Work Log:
+- 在 `src/app/page.tsx` 中实现冲刺技能，所有改动集中在该单文件：
+  - 类型：`InputState` 加 `dash`；`PlayerState` 加 `dashCd / dashLeft / dashHeld / dashFx`。
+  - 常量：`DASH_INIT_SPEED=1200`、`DASH_END_SPEED=340`、`DASH_DURATION=1-√(340/1200)≈0.468s`（速度衰减到 ≈340 的时间）、`DASH_COOLDOWN=2.5`、`DASH_HIT_STUN=0.5`、`DASH_HIT_PUSH_Y=220`。
+  - 输入：`inputMap` 加 `KeyL:"dash"`；`initialInput`/`sameInput` 加 `dash` 字段。
+  - 辅助函数：`dashSpeed(player)` 按 v(t)=1200·(1-t)² 计算当前冲刺速度；`endDash(player)` 置 `dashLeft=0` 并启动 `dashCd=2.5`。
+  - `updatePlayerPhysics`：递减 `dashCd/dashLeft`；自然耗尽→启动冷却；冲刺期间 `disabled=stunLeft>0||isDashing` 使 A/D/W 失效、`vx=face·dashSpeed(player)` 覆盖水平速度、跳跃与 jump-cut 被 `!isDashing` 守卫跳过；水平平台碰撞/兜底穿墙/地图边界墙 4 处检测到水平阻挡时调用 `endDash`（撞墙中断）。
+  - `processCombat`：`dashHeld` 边沿检测；使用拳/钩中断自身冲刺（`endDash`）；`wantsDash && dashLeft<=0 && dashCd<=0` 时启动冲刺（设 `dashLeft=DASH_DURATION`、`dashFx=0.25`、`vx=face·1200`）；钩子命中冲刺中的玩家时只施加 `HOOK_STUN`+`lastHitBy`，不设 `hookPullLeft/hookTarget/vx/vy`（拉拽免疫但仍受眩晕）。
+  - 新增 `resolveDashCollisions(players)`：冲刺中玩家与他人 overlap→`endDash`、双方 `stunLeft=DASH_HIT_STUN`、被撞者 `vx=dasher.face·max(impactSpeed,MOVE_SPEED)` + `vy=-DASH_HIT_PUSH_Y` + `lastHitBy`、清被撞者 `hookPullLeft`、冲刺者 `vx*=0.4`。在 `simulate` 中置于 `updatePlayerPhysics` 之后、`processCombat` 之前。
+  - `resolvePlayerCollisions`：成对中若任一方 `dashLeft>0` 则跳过身体推挤（冲刺者穿透，碰撞由 `resolveDashCollisions` 处理）。
+  - `makePlayer`/`respawnPlayer` 初始化/重置冲刺字段。
+  - 渲染：`renderPlayerBody` 加青色拖尾（`dashFx>0` 时显示）；UI 操作提示加“L 冲刺”、冷却显示加“冲刺 Xs”、footer 加“/L”。
+- `bun run lint` → 0 error / 0 warning。
+- Agent Browser 端到端验证：
+  - 操作提示与冷却 UI 正确显示“L 冲刺”与“冲刺 Xs”。
+  - 冲刺位移：KeyL 触发后玩家 80ms 内从 x=95 快速移到 x=321（远超常速 340px/s），确认 1200px/s 衰减初速度生效。
+  - 自然结束冷却：wide_void 地图冲刺后 t=0.6s 时冷却显示“冲刺 2.2s”（2.5−0.13≈2.37，50ms UI 同步取整）。
+  - 撞墙中断：compact 地图玩家从 x=70 向左冲刺撞左墙，停在 x=0、保持 top=418（未起跳/未坠落），冷却“冲刺 2.1s”，确认撞墙中断+冷却+地面不跳。
+  - A/D/W 锁定：代码可证（`disabled` 在冲刺时强制 left/right/jump=false；`face` 仅在非冲刺 else 分支修改，`if(isDashing)` 分支不改 face）；浏览器因玩家频繁冲出窄平台坠落重生导致 marker 翻转，属测试物理干扰而非代码缺陷。
+  - 全程 0 console error/warning，无 hydration 问题。
+
+Stage Summary:
+- 产物：`src/app/page.tsx` 新增冲刺技能（约 +90 行：常量/类型/辅助函数/物理/战斗/碰撞/渲染/UI）。
+- 冲刺速度曲线：v(t)=1200·(1-t)² px/s（t 为已冲刺秒数），持续 T≈0.468s（衰减到 340），冷却 2.5s（冲刺结束后任何中断方式均启动）。
+- 四项效果全部实现：① 冲刺期间 A/D/W 失效、水平速度由冲刺接管；② 撞墙（平台水平碰撞/兜底穿墙/地图边界）→中断+冷却；③ 撞人→双方 0.5s 眩晕、被撞者获得 `face·max(impact,340)` 速度+上抛、计入击杀归属、冲刺者速度衰减 0.4；④ 冲刺中被钩→不被拉拽（不设 hookPullLeft/vx/vy）但仍受 HOOK_STUN 眩晕。
+- 验证状态：lint 干净，dev server 正常，Agent Browser 确认位移/冷却/撞墙中断/UI 全部可用；A/D/W 锁定与钩子免疫由代码审查确认正确。

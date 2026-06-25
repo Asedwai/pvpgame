@@ -14,6 +14,7 @@ type InputState = {
   jump: boolean;
   punch: boolean;
   hook: boolean;
+  dash: boolean;
 };
 
 type PlayerState = {
@@ -32,6 +33,7 @@ type PlayerState = {
   stunLeft: number;
   punchFx: number;
   hookFx: number;
+  dashFx: number;
   lastHitBy: number | null;
   lastHitLeft: number;
   score: number;
@@ -44,6 +46,9 @@ type PlayerState = {
   coyoteLeft: number;
   jumpBufferLeft: number;
   jumpHeld: boolean;
+  dashCd: number;
+  dashLeft: number;
+  dashHeld: boolean;
 };
 
 type GameState = {
@@ -111,6 +116,17 @@ const HOOK_STUN = 0.65;
 const PUNCH_COOLDOWN = 1.0;
 const HOOK_COOLDOWN = 1.6;
 const HOOK_PULL_TIME = 0.12;
+
+// Dash skill (L key): burst forward at 1200px/s. Speed decays as v(t) = 1200*(1-t)^2
+// with t = elapsed seconds. The dash ends when speed decays to ~MOVE_SPEED (340),
+// which solves to DASH_DURATION ≈ 0.468s. The 2.5s cooldown starts whenever the
+// dash ends (natural expiry, wall/skill/player-collision interruption).
+const DASH_INIT_SPEED = 1200;
+const DASH_END_SPEED = 340;
+const DASH_DURATION = 1 - Math.sqrt(DASH_END_SPEED / DASH_INIT_SPEED);
+const DASH_COOLDOWN = 2.5;
+const DASH_HIT_STUN = 0.5;
+const DASH_HIT_PUSH_Y = 220;
 
 const KILL_CREDIT_TIME = 4;
 const MAX_PLAYERS = 6;
@@ -276,14 +292,15 @@ const inputMap: Record<string, keyof InputState> = {
   KeyW: "jump",
   KeyJ: "punch",
   KeyK: "hook",
+  KeyL: "dash",
 };
 
 function initialInput(): InputState {
-  return { left: false, right: false, jump: false, punch: false, hook: false };
+  return { left: false, right: false, jump: false, punch: false, hook: false, dash: false };
 }
 
 function sameInput(a: InputState, b: InputState): boolean {
-  return a.left === b.left && a.right === b.right && a.jump === b.jump && a.punch === b.punch && a.hook === b.hook;
+  return a.left === b.left && a.right === b.right && a.jump === b.jump && a.punch === b.punch && a.hook === b.hook && a.dash === b.dash;
 }
 
 function getMapById(mapId: string): ArenaMap {
@@ -463,6 +480,7 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
     stunLeft: 0,
     punchFx: 0,
     hookFx: 0,
+    dashFx: 0,
     lastHitBy: null,
     lastHitLeft: 0,
     score: 0,
@@ -475,6 +493,9 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
     coyoteLeft: 0,
     jumpBufferLeft: 0,
     jumpHeld: false,
+    dashCd: 0,
+    dashLeft: 0,
+    dashHeld: false,
   };
 }
 
@@ -510,6 +531,10 @@ function respawnPlayer(player: PlayerState, map: ArenaMap) {
   player.coyoteLeft = 0;
   player.jumpBufferLeft = 0;
   player.jumpHeld = false;
+  player.dashCd = 0;
+  player.dashLeft = 0;
+  player.dashHeld = false;
+  player.dashFx = 0;
 }
 
 function overlap(a: PlayerState, b: PlayerState): boolean {
@@ -595,26 +620,50 @@ function playerHitsSpike(player: PlayerState, spike: Spike): boolean {
   return false;
 }
 
+function dashSpeed(player: PlayerState): number {
+  if (player.dashLeft <= 0) return 0;
+  const elapsed = Math.max(0, DASH_DURATION - player.dashLeft);
+  const t = Math.min(DASH_DURATION, elapsed);
+  return DASH_INIT_SPEED * (1 - t) * (1 - t);
+}
+
+function endDash(player: PlayerState) {
+  player.dashLeft = 0;
+  player.dashCd = DASH_COOLDOWN;
+}
+
 function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number, map: ArenaMap): number | null {
-  const disabled = player.stunLeft > 0;
-  const left = !disabled && input.left;
-  const right = !disabled && input.right;
-  const jump = !disabled && input.jump;
-  const jumpPressed = jump && !player.jumpHeld;
-  player.jumpHeld = jump;
+  const wasDashing = player.dashLeft > 0;
 
   player.punchCd = Math.max(0, player.punchCd - dt);
   player.hookCd = Math.max(0, player.hookCd - dt);
   player.stunLeft = Math.max(0, player.stunLeft - dt);
   player.punchFx = Math.max(0, player.punchFx - dt);
   player.hookFx = Math.max(0, player.hookFx - dt);
+  player.dashFx = Math.max(0, player.dashFx - dt);
   player.lastHitLeft = Math.max(0, player.lastHitLeft - dt);
   player.hookPullLeft = Math.max(0, player.hookPullLeft - dt);
   player.coyoteLeft = Math.max(0, player.coyoteLeft - dt);
   player.jumpBufferLeft = Math.max(0, player.jumpBufferLeft - dt);
+  player.dashCd = Math.max(0, player.dashCd - dt);
+  player.dashLeft = Math.max(0, player.dashLeft - dt);
   if (player.lastHitLeft <= 0) {
     player.lastHitBy = null;
   }
+
+  // A dash that ran out naturally starts its cooldown now.
+  if (wasDashing && player.dashLeft <= 0) {
+    player.dashCd = DASH_COOLDOWN;
+  }
+
+  const isDashing = player.dashLeft > 0;
+  // While dashing, A/D/W are disabled — the dash drives horizontal motion.
+  const disabled = player.stunLeft > 0 || isDashing;
+  const left = !disabled && input.left;
+  const right = !disabled && input.right;
+  const jump = !disabled && input.jump;
+  const jumpPressed = jump && !player.jumpHeld;
+  player.jumpHeld = jump;
 
   if (jumpPressed) {
     player.jumpBufferLeft = JUMP_BUFFER_TIME;
@@ -634,7 +683,10 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
     player.onGround = false;
   }
 
-  if (left === right) {
+  if (isDashing) {
+    // Dash overrides horizontal velocity with the decaying dash speed.
+    player.vx = player.face * dashSpeed(player);
+  } else if (left === right) {
     player.vx *= player.onGround ? 0.75 : 0.94;
   } else {
     player.vx = (left ? -1 : 1) * MOVE_SPEED;
@@ -645,7 +697,8 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
     player.coyoteLeft = COYOTE_TIME;
   }
 
-  if (player.jumpBufferLeft > 0 && player.onGround) {
+  // No jumping while dashing.
+  if (!isDashing && player.jumpBufferLeft > 0 && player.onGround) {
     player.vy = -JUMP_SPEED;
     player.onGround = false;
     player.coyoteLeft = 0;
@@ -654,7 +707,7 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
 
   if (player.hookPullLeft <= 0) {
     player.vy += GRAVITY * dt;
-    if (!jump && player.vy < 0) {
+    if (!isDashing && !jump && player.vy < 0) {
       player.vy += GRAVITY * (JUMP_CUT_GRAVITY_MULT - 1) * dt;
     }
   }
@@ -679,9 +732,12 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
     if (player.vx > 0 && prevRight <= p.x && currRight >= p.x) {
       player.x = p.x - PLAYER_W;
       player.vx = 0;
+      // Hitting a wall interrupts an active dash.
+      if (player.dashLeft > 0) endDash(player);
     } else if (player.vx < 0 && prevLeft >= p.x + p.w && currLeft <= p.x + p.w) {
       player.x = p.x + p.w;
       player.vx = 0;
+      if (player.dashLeft > 0) endDash(player);
     }
   }
 
@@ -725,6 +781,7 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
         player.x += ox + 0.01;
       }
       player.vx = 0;
+      if (player.dashLeft > 0) endDash(player);
     } else {
       if (prevY + PLAYER_H / 2 <= p.y + p.h / 2) {
         player.y -= oy + 0.01;
@@ -736,11 +793,13 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
     }
   }
 
-  if (map.wallLeft) {
-    player.x = Math.max(0, player.x);
+  if (map.wallLeft && player.x < 0) {
+    player.x = 0;
+    if (player.dashLeft > 0) endDash(player);
   }
-  if (map.wallRight) {
-    player.x = Math.min(player.x, map.width - PLAYER_W);
+  if (map.wallRight && player.x > map.width - PLAYER_W) {
+    player.x = map.width - PLAYER_W;
+    if (player.dashLeft > 0) endDash(player);
   }
 
   const outLeftVoid = !map.wallLeft && player.x < -220;
@@ -779,10 +838,24 @@ function pickTarget(actor: PlayerState, players: PlayerState[], range: number, v
 function processCombat(actor: PlayerState, players: PlayerState[], input: InputState) {
   const wantsPunch = input.punch && !actor.punchHeld;
   const wantsHook = input.hook && !actor.hookHeld;
+  const wantsDash = input.dash && !actor.dashHeld;
   actor.punchHeld = input.punch;
   actor.hookHeld = input.hook;
+  actor.dashHeld = input.dash;
 
   if (actor.stunLeft > 0) return;
+
+  // Using another skill interrupts an active dash (and starts its cooldown).
+  if (actor.dashLeft > 0 && (wantsPunch || wantsHook)) {
+    endDash(actor);
+  }
+
+  // Start a dash forward (current facing). Blocked by stun, an ongoing dash, or cooldown.
+  if (wantsDash && actor.dashLeft <= 0 && actor.dashCd <= 0) {
+    actor.dashLeft = DASH_DURATION;
+    actor.dashFx = 0.25;
+    actor.vx = actor.face * DASH_INIT_SPEED;
+  }
 
   if (wantsPunch && actor.punchCd <= 0) {
     actor.punchCd = PUNCH_COOLDOWN;
@@ -801,14 +874,44 @@ function processCombat(actor: PlayerState, players: PlayerState[], input: InputS
     actor.hookFx = 0.2;
     const target = pickTarget(actor, players, HOOK_RANGE, 76);
     if (target) {
-      target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
-      target.hookTargetY = actor.y;
-      target.hookPullLeft = HOOK_PULL_TIME;
-      target.vx = 0;
-      target.vy = 0;
-      target.stunLeft = HOOK_STUN;
-      target.lastHitBy = actor.id;
-      target.lastHitLeft = KILL_CREDIT_TIME;
+      if (target.dashLeft > 0) {
+        // Hooking a dashing player: the pull is ignored, but the stun still lands.
+        target.stunLeft = HOOK_STUN;
+        target.lastHitBy = actor.id;
+        target.lastHitLeft = KILL_CREDIT_TIME;
+      } else {
+        target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
+        target.hookTargetY = actor.y;
+        target.hookPullLeft = HOOK_PULL_TIME;
+        target.vx = 0;
+        target.vy = 0;
+        target.stunLeft = HOOK_STUN;
+        target.lastHitBy = actor.id;
+        target.lastHitLeft = KILL_CREDIT_TIME;
+      }
+    }
+  }
+}
+
+function resolveDashCollisions(players: PlayerState[]) {
+  // A dashing player who overlaps another player rams them: the dash ends, both
+  // are stunned, and the victim is knocked back in the dash direction.
+  for (const dasher of players) {
+    if (dasher.dashLeft <= 0) continue;
+    for (const other of players) {
+      if (other.id === dasher.id) continue;
+      if (!overlap(dasher, other)) continue;
+      const impactSpeed = dashSpeed(dasher);
+      endDash(dasher);
+      dasher.stunLeft = DASH_HIT_STUN;
+      dasher.vx *= 0.4;
+      other.stunLeft = DASH_HIT_STUN;
+      other.hookPullLeft = 0;
+      other.vx = dasher.face * Math.max(impactSpeed, MOVE_SPEED);
+      other.vy = -DASH_HIT_PUSH_Y;
+      other.lastHitBy = dasher.id;
+      other.lastHitLeft = KILL_CREDIT_TIME;
+      break;
     }
   }
 }
@@ -825,6 +928,9 @@ function resolvePlayerCollisions(
       for (let j = i + 1; j < players.length; j += 1) {
         const a = players[i];
         const b = players[j];
+        // Dashing players phase through others; their collisions are handled by
+        // `resolveDashCollisions` (stun + knockback), not by body-push.
+        if (a.dashLeft > 0 || b.dashLeft > 0) continue;
         const prevA = prevPosById.get(a.id) ?? { x: a.x, y: a.y };
         const prevB = prevPosById.get(b.id) ?? { x: b.x, y: b.y };
 
@@ -972,6 +1078,8 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
       killsByPlayer[killerId] = (killsByPlayer[killerId] ?? 0) + 1;
     }
   }
+
+  resolveDashCollisions(next.players);
 
   for (const pl of next.players) {
     processCombat(pl, next.players, inputs[pl.id] ?? initialInput());
@@ -1964,6 +2072,12 @@ export default function Home() {
             style={{ width: 130, left: px + (pl.face > 0 ? PLAYER_W : -130), top: py + 25 }}
           />
         )}
+        {pl.dashFx > 0 && (
+          <div
+            className="pointer-events-none absolute h-1.5 rounded-full bg-cyan-400/70"
+            style={{ width: 80, left: px + (pl.face > 0 ? -80 : PLAYER_W), top: py + 24 }}
+          />
+        )}
         {pl.stunLeft > 0 && (
           <div className="absolute text-[10px] text-cyan-200" style={{ left: px - 2, top: py - 34 }}>
             stunned
@@ -2101,7 +2215,7 @@ export default function Home() {
           </section>
         ) : (
           <section className="flex flex-wrap items-center gap-4 text-sm text-zinc-300">
-            <div>操作: A/D 移动, W 跳跃, J 推, K 钩</div>
+            <div>操作: A/D 移动, W 跳跃, J 推, K 钩, L 冲刺</div>
             <Input
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
@@ -2110,7 +2224,7 @@ export default function Home() {
             />
             {myPlayer && (
               <div>
-                你的冷却: 拳 {myPlayer.punchCd.toFixed(1)}s, 钩 {myPlayer.hookCd.toFixed(1)}s
+                你的冷却: 拳 {myPlayer.punchCd.toFixed(1)}s, 钩 {myPlayer.hookCd.toFixed(1)}s, 冲刺 {myPlayer.dashCd.toFixed(1)}s
               </div>
             )}
             <div>计分规则: 先到 {SCORE_TO_WIN} 杀获胜</div>
@@ -2296,7 +2410,7 @@ export default function Home() {
       </div>
 
       <footer className="mt-auto border-t border-zinc-800 bg-zinc-950/95 px-4 py-3 text-center text-xs text-zinc-500 backdrop-blur">
-        多人互坑乱斗 · 基于 Next.js 16 + peerjs (WebRTC P2P) · 房主权威 60Hz 模拟 + 客户端插值 · 操作 A/D/W/J/K
+        多人互坑乱斗 · 基于 Next.js 16 + peerjs (WebRTC P2P) · 房主权威 60Hz 模拟 + 客户端插值 · 操作 A/D/W/J/K/L
       </footer>
     </div>
   );
