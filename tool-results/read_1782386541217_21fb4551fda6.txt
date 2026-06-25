@@ -1,0 +1,2002 @@
+     1→import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+     2→import Peer, { type DataConnection } from "peerjs";
+     3→
+     4→type Role = "menu" | "host" | "guest";
+     5→
+     6→type InputState = {
+     7→  left: boolean;
+     8→  right: boolean;
+     9→  jump: boolean;
+    10→  punch: boolean;
+    11→  hook: boolean;
+    12→};
+    13→
+    14→type PlayerState = {
+    15→  id: number;
+    16→  name: string;
+    17→  x: number;
+    18→  y: number;
+    19→  vx: number;
+    20→  vy: number;
+    21→  face: 1 | -1;
+    22→  onGround: boolean;
+    23→  spawnX: number;
+    24→  spawnY: number;
+    25→  punchCd: number;
+    26→  hookCd: number;
+    27→  stunLeft: number;
+    28→  punchFx: number;
+    29→  hookFx: number;
+    30→  lastHitBy: number | null;
+    31→  lastHitLeft: number;
+    32→  score: number;
+    33→  respawnTick: number;
+    34→  punchHeld: boolean;
+    35→  hookHeld: boolean;
+    36→  hookPullLeft: number;
+    37→  hookTargetX: number;
+    38→  hookTargetY: number;
+    39→  coyoteLeft: number;
+    40→  jumpBufferLeft: number;
+    41→  jumpHeld: boolean;
+    42→};
+    43→
+    44→type GameState = {
+    45→  mapId: string;
+    46→  customMapCode: string | null;
+    47→  matchEnded: boolean;
+    48→  winnerId: number | null;
+    49→  players: PlayerState[];
+    50→};
+    51→
+    52→type NetInputMessage = {
+    53→  type: "input";
+    54→  input: InputState;
+    55→};
+    56→
+    57→type NetStateMessage = {
+    58→  type: "state";
+    59→  state: GameState;
+    60→};
+    61→
+    62→type NetJoinMessage = {
+    63→  type: "join";
+    64→  nickname: string;
+    65→};
+    66→
+    67→type NetStartMessage = {
+    68→  type: "start";
+    69→  playerId: number;
+    70→};
+    71→
+    72→type NetResetMessage = {
+    73→  type: "reset";
+    74→};
+    75→
+    76→type NetRenameMessage = {
+    77→  type: "rename";
+    78→  nickname: string;
+    79→};
+    80→
+    81→type NetMessage =
+    82→  | NetInputMessage
+    83→  | NetStateMessage
+    84→  | NetJoinMessage
+    85→  | NetStartMessage
+    86→  | NetResetMessage
+    87→  | NetRenameMessage;
+    88→
+    89→const ARENA_HEIGHT = 560;
+    90→const PLAYER_W = 34;
+    91→const PLAYER_H = 52;
+    92→const SCORE_TO_WIN = 50;
+    93→
+    94→const GRAVITY = 1680;
+    95→const MOVE_SPEED = 340;
+    96→const JUMP_SPEED = 690;
+    97→const COYOTE_TIME = 0.03;
+    98→const JUMP_BUFFER_TIME = 0.05;
+    99→const JUMP_CUT_GRAVITY_MULT = 1.45;
+   100→
+   101→const PUNCH_PUSH_X = 1000;
+   102→const PUNCH_PUSH_Y = 220;
+   103→const PUNCH_RANGE = 160;
+   104→const HOOK_RANGE = 340;
+   105→const HOOK_STUN = 0.65;
+   106→const PUNCH_COOLDOWN = 1.0;
+   107→const HOOK_COOLDOWN = 1.6;
+   108→const HOOK_PULL_TIME = 0.12;
+   109→
+   110→const KILL_CREDIT_TIME = 4;
+   111→const MAX_PLAYERS = 6;
+   112→
+   113→const CAMERA_DEFAULT_VIEW_WIDTH = 980;
+   114→const CAMERA_MAX_SPEED = 860;
+   115→const NET_STEP = 1 / 60;
+   116→const HOST_BROADCAST_MS = 16;
+   117→const HOST_UI_SYNC_MS = 50;
+   118→const GUEST_UI_SYNC_MS = 90;
+   119→const CONTACT_GAP_X = 8;
+   120→const CONTACT_GAP_Y = 6;
+   121→const GRID_SIZE = 50;
+   122→
+   123→type Platform = { x: number; y: number; w: number; h: number };
+   124→type SpawnPoint = { x: number; y: number };
+   125→type SpikeDir = "up" | "down" | "left" | "right";
+   126→type Spike = { x: number; y: number; size: number; dir: SpikeDir };
+   127→type TileId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+   128→type TileEntry = [number, number, TileId];
+   129→type MapCodePayload = { v: 1; name?: string; tiles: TileEntry[] };
+   130→type ArenaMap = {
+   131→  id: string;
+   132→  name: string;
+   133→  width: number;
+   134→  wallLeft: boolean;
+   135→  wallRight: boolean;
+   136→  spawns: SpawnPoint[];
+   137→  platforms: Platform[];
+   138→  spikes?: Spike[];
+   139→};
+   140→
+   141→type RoomListEntry = {
+   142→  id: string;
+   143→  host: string;
+   144→  mapId: string;
+   145→  mapName: string;
+   146→  players: number;
+   147→  updatedAt: number;
+   148→};
+   149→
+   150→const LOBBY_RELAY_ID = "parkour-lobby-relay-v1";
+   151→const ROOM_STALE_MS = 12_000;
+   152→
+   153→const MAPS: ArenaMap[] = [
+   154→  {
+   155→    id: "compact",
+   156→    name: "紧凑乱斗",
+   157→    width: 1680,
+   158→    wallLeft: true,
+   159→    wallRight: true,
+   160→    spawns: [
+   161→      { x: 70, y: 470 - PLAYER_H },
+   162→      { x: 35, y: 330 - PLAYER_H },
+   163→      { x: 95, y: 330 - PLAYER_H },
+   164→      { x: 340, y: 470 - PLAYER_H },
+   165→      { x: 1170, y: 470 - PLAYER_H },
+   166→      { x: 1290, y: 360 - PLAYER_H },
+   167→      { x: 1470, y: 305 - PLAYER_H },
+   168→      { x: 1600, y: 470 - PLAYER_H },
+   169→    ],
+   170→    platforms: [
+   171→      { x: 0, y: 470, w: 140, h: 90 },
+   172→      { x: 320, y: 470, w: 220, h: 90 },
+   173→      { x: 650, y: 470, w: 350, h: 90 },
+   174→      { x: 1090, y: 470, w: 150, h: 90 },
+   175→      { x: 1590, y: 470, w: 90, h: 90 },
+   176→      { x: 0, y: 330, w: 150, h: 16 },
+   177→      { x: 400, y: 390, w: 140, h: 16 },
+   178→      { x: 760, y: 350, w: 170, h: 16 },
+   179→      { x: 1020, y: 300, w: 170, h: 16 },
+   180→      { x: 1270, y: 360, w: 180, h: 16 },
+   181→      { x: 1360, y: 470, w: 90, h: 90 },
+   182→      { x: 1450, y: 305, w: 130, h: 16 },
+   183→    ],
+   184→  },
+   185→  {
+   186→    id: "sky",
+   187→    name: "空中断层",
+   188→    width: 1680,
+   189→    wallLeft: true,
+   190→    wallRight: true,
+   191→    spawns: [
+   192→      { x: 110, y: 500 - PLAYER_H },
+   193→      { x: 170, y: 500 - PLAYER_H },
+   194→      { x: 390, y: 500 - PLAYER_H },
+   195→      { x: 450, y: 500 - PLAYER_H },
+   196→      { x: 690, y: 500 - PLAYER_H },
+   197→      { x: 750, y: 500 - PLAYER_H },
+   198→    ],
+   199→    platforms: [
+   200→      { x: 80, y: 500, w: 180, h: 18 },
+   201→      { x: 360, y: 500, w: 170, h: 18 },
+   202→      { x: 660, y: 500, w: 190, h: 18 },
+   203→      { x: 980, y: 500, w: 170, h: 18 },
+   204→      { x: 1270, y: 500, w: 180, h: 18 },
+   205→      { x: 1510, y: 500, w: 150, h: 18 },
+   206→      { x: 230, y: 390, w: 130, h: 16 },
+   207→      { x: 540, y: 390, w: 130, h: 16 },
+   208→      { x: 860, y: 390, w: 130, h: 16 },
+   209→      { x: 1170, y: 390, w: 130, h: 16 },
+   210→      { x: 1450, y: 390, w: 120, h: 16 },
+   211→      { x: 150, y: 280, w: 120, h: 16 },
+   212→      { x: 460, y: 280, w: 120, h: 16 },
+   213→      { x: 760, y: 280, w: 120, h: 16 },
+   214→      { x: 1060, y: 280, w: 120, h: 16 },
+   215→      { x: 1350, y: 280, w: 120, h: 16 },
+   216→      { x: 300, y: 170, w: 110, h: 16 },
+   217→      { x: 610, y: 170, w: 110, h: 16 },
+   218→      { x: 920, y: 170, w: 110, h: 16 },
+   219→      { x: 1220, y: 170, w: 110, h: 16 },
+   220→    ],
+   221→  },
+   222→  {
+   223→    id: "wide_void",
+   224→    name: "深渊长桥",
+   225→    width: 3200,
+   226→    wallLeft: false,
+   227→    wallRight: false,
+   228→    spawns: [
+   229→      { x: 420, y: 500 - PLAYER_H },
+   230→      { x: 520, y: 500 - PLAYER_H },
+   231→      { x: 1320, y: 500 - PLAYER_H },
+   232→      { x: 1420, y: 500 - PLAYER_H },
+   233→      { x: 2320, y: 500 - PLAYER_H },
+   234→      { x: 2420, y: 500 - PLAYER_H },
+   235→    ],
+   236→    platforms: [
+   237→      { x: 260, y: 500, w: 460, h: 20 },
+   238→      { x: 860, y: 500, w: 520, h: 20 },
+   239→      { x: 1520, y: 500, w: 480, h: 20 },
+   240→      { x: 2140, y: 500, w: 480, h: 20 },
+   241→      { x: 560, y: 400, w: 160, h: 16 },
+   242→      { x: 980, y: 380, w: 180, h: 16 },
+   243→      { x: 1360, y: 340, w: 180, h: 16 },
+   244→      { x: 1760, y: 300, w: 180, h: 16 },
+   245→      { x: 2160, y: 360, w: 180, h: 16 },
+   246→      { x: 2500, y: 420, w: 140, h: 16 },
+   247→      { x: 740, y: 250, w: 150, h: 16 },
+   248→      { x: 1160, y: 220, w: 150, h: 16 },
+   249→      { x: 1580, y: 210, w: 150, h: 16 },
+   250→      { x: 2000, y: 240, w: 150, h: 16 },
+   251→    ],
+   252→  },
+   253→];
+   254→
+   255→const EDITOR_BLOCKS: { id: TileId; name: string; category: string }[] = [
+   256→  { id: 1, name: "重生锚", category: "复活" },
+   257→  { id: 2, name: "砖头", category: "障碍" },
+   258→  { id: 3, name: "上半砖", category: "障碍" },
+   259→  { id: 4, name: "下半砖", category: "障碍" },
+   260→  { id: 5, name: "左半砖", category: "障碍" },
+   261→  { id: 6, name: "右半砖", category: "障碍" },
+   262→  { id: 7, name: "上尖刺", category: "陷阱" },
+   263→  { id: 8, name: "下尖刺", category: "陷阱" },
+   264→  { id: 9, name: "左尖刺", category: "陷阱" },
+   265→  { id: 10, name: "右尖刺", category: "陷阱" },
+   266→];
+   267→
+   268→const inputMap: Record<string, keyof InputState> = {
+   269→  KeyA: "left",
+   270→  KeyD: "right",
+   271→  KeyW: "jump",
+   272→  KeyJ: "punch",
+   273→  KeyK: "hook",
+   274→};
+   275→
+   276→function initialInput(): InputState {
+   277→  return { left: false, right: false, jump: false, punch: false, hook: false };
+   278→}
+   279→
+   280→function sameInput(a: InputState, b: InputState): boolean {
+   281→  return a.left === b.left && a.right === b.right && a.jump === b.jump && a.punch === b.punch && a.hook === b.hook;
+   282→}
+   283→
+   284→function getMapById(mapId: string): ArenaMap {
+   285→  return MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+   286→}
+   287→
+   288→function encodeMapCode(payload: MapCodePayload): string {
+   289→  const json = JSON.stringify(payload);
+   290→  const utf8 = new TextEncoder().encode(json);
+   291→  let raw = "";
+   292→  for (const byte of utf8) raw += String.fromCharCode(byte);
+   293→  return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+   294→}
+   295→
+   296→function decodeMapCode(code: string): MapCodePayload | null {
+   297→  const trimmed = code.trim();
+   298→  if (!trimmed) return null;
+   299→  try {
+   300→    const normalized = trimmed.replace(/-/g, "+").replace(/_/g, "/");
+   301→    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+   302→    const raw = atob(padded);
+   303→    const bytes = new Uint8Array(raw.length);
+   304→    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+   305→    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<MapCodePayload>;
+   306→    if (parsed.v !== 1 || !Array.isArray(parsed.tiles)) return null;
+   307→    const safeTiles: TileEntry[] = [];
+   308→    for (const row of parsed.tiles) {
+   309→      if (!Array.isArray(row) || row.length !== 3) continue;
+   310→      const [x, y, id] = row;
+   311→      if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(id)) continue;
+   312→      if (id < 1 || id > 10) continue;
+   313→      safeTiles.push([x, y, id as TileId]);
+   314→    }
+   315→    return { v: 1, name: typeof parsed.name === "string" ? parsed.name.slice(0, 24) : undefined, tiles: safeTiles };
+   316→  } catch {
+   317→    return null;
+   318→  }
+   319→}
+   320→
+   321→function buildArenaMapFromCode(code: string): ArenaMap | null {
+   322→  const payload = decodeMapCode(code);
+   323→  if (!payload) return null;
+   324→  const tiles = payload.tiles;
+   325→  const unique = new Map<string, TileId>();
+   326→  for (const [gx, gy, id] of tiles) {
+   327→    unique.set(`${gx},${gy}`, id);
+   328→  }
+   329→  const cells = [...unique.entries()].map(([k, id]) => {
+   330→    const [sx, sy] = k.split(",");
+   331→    return { gx: Number(sx), gy: Number(sy), id };
+   332→  });
+   333→
+   334→  const minGX = cells.length > 0 ? Math.min(...cells.map((c) => c.gx)) : 0;
+   335→  const maxGX = cells.length > 0 ? Math.max(...cells.map((c) => c.gx)) : 24;
+   336→  const shiftGX = minGX < 0 ? -minGX + 2 : 2;
+   337→
+   338→  const spawns: SpawnPoint[] = [];
+   339→  const platforms: Platform[] = [];
+   340→  const spikes: Spike[] = [];
+   341→
+   342→  for (const cell of cells) {
+   343→    const x = (cell.gx + shiftGX) * GRID_SIZE;
+   344→    const y = cell.gy * GRID_SIZE;
+   345→    if (cell.id === 1) {
+   346→      spawns.push({ x: x + (GRID_SIZE - PLAYER_W) / 2, y: y + GRID_SIZE - PLAYER_H });
+   347→      continue;
+   348→    }
+   349→    if (cell.id === 2) {
+   350→      platforms.push({ x, y, w: GRID_SIZE, h: GRID_SIZE });
+   351→      continue;
+   352→    }
+   353→    if (cell.id === 3) {
+   354→      platforms.push({ x, y, w: GRID_SIZE, h: GRID_SIZE / 2 });
+   355→      continue;
+   356→    }
+   357→    if (cell.id === 4) {
+   358→      platforms.push({ x, y: y + GRID_SIZE / 2, w: GRID_SIZE, h: GRID_SIZE / 2 });
+   359→      continue;
+   360→    }
+   361→    if (cell.id === 5) {
+   362→      platforms.push({ x, y, w: GRID_SIZE / 2, h: GRID_SIZE });
+   363→      continue;
+   364→    }
+   365→    if (cell.id === 6) {
+   366→      platforms.push({ x: x + GRID_SIZE / 2, y, w: GRID_SIZE / 2, h: GRID_SIZE });
+   367→      continue;
+   368→    }
+   369→    if (cell.id >= 7 && cell.id <= 10) {
+   370→      const dir: SpikeDir = cell.id === 7 ? "up" : cell.id === 8 ? "down" : cell.id === 9 ? "left" : "right";
+   371→      spikes.push({ x, y, size: GRID_SIZE, dir });
+   372→    }
+   373→  }
+   374→
+   375→  if (spawns.length === 0) {
+   376→    spawns.push({ x: 220, y: 420 - PLAYER_H }, { x: 300, y: 420 - PLAYER_H });
+   377→  }
+   378→
+   379→  const contentRight = (maxGX + shiftGX + 1) * GRID_SIZE;
+   380→  const width = Math.max(1600, contentRight + 400);
+   381→  return {
+   382→    id: "custom",
+   383→    name: payload.name?.trim() ? `自定义:${payload.name.trim()}` : "自定义地图",
+   384→    width,
+   385→    wallLeft: true,
+   386→    wallRight: true,
+   387→    spawns,
+   388→    platforms,
+   389→    spikes,
+   390→  };
+   391→}
+   392→
+   393→function mapFromState(state: GameState): ArenaMap {
+   394→  if (!state.customMapCode) return getMapById(state.mapId);
+   395→  return buildArenaMapFromCode(state.customMapCode) ?? getMapById(state.mapId);
+   396→}
+   397→
+   398→type LobbyMessage =
+   399→  | { type: "lobby-sync"; rooms: RoomListEntry[] }
+   400→  | { type: "lobby-upsert"; entry: RoomListEntry }
+   401→  | { type: "lobby-remove"; roomId: string }
+   402→  | { type: "lobby-refresh" };
+   403→
+   404→function sanitizeRoomList(input: RoomListEntry[]): RoomListEntry[] {
+   405→  const now = Date.now();
+   406→  const newestById = new Map<string, RoomListEntry>();
+   407→  for (const room of input) {
+   408→    const prev = newestById.get(room.id);
+   409→    if (!prev || room.updatedAt > prev.updatedAt) {
+   410→      newestById.set(room.id, room);
+   411→    }
+   412→  }
+   413→  return [...newestById.values()]
+   414→    .filter((r) => now - r.updatedAt < ROOM_STALE_MS)
+   415→    // Keep ordering stable so room cards do not jump around on every heartbeat.
+   416→    .sort((a, b) => a.id.localeCompare(b.id))
+   417→    .slice(0, 64);
+   418→}
+   419→
+   420→function isGroundedSpawn(spawn: SpawnPoint, map: ArenaMap): boolean {
+   421→  const feetY = spawn.y + PLAYER_H;
+   422→  return map.platforms.some((p) => {
+   423→    const onTop = Math.abs(feetY - p.y) <= 3;
+   424→    const hasFootSupport = spawn.x + PLAYER_W > p.x + 4 && spawn.x < p.x + p.w - 4;
+   425→    return onTop && hasFootSupport;
+   426→  });
+   427→}
+   428→
+   429→function getSafeSpawns(map: ArenaMap): SpawnPoint[] {
+   430→  const safe = map.spawns.filter((spawn) => isGroundedSpawn(spawn, map));
+   431→  return safe.length > 0 ? safe : map.spawns;
+   432→}
+   433→
+   434→function getSpawnFromMap(index: number, map: ArenaMap, randomize = false) {
+   435→  const safeSpawns = getSafeSpawns(map);
+   436→  if (randomize) {
+   437→    return safeSpawns[Math.floor(Math.random() * safeSpawns.length)];
+   438→  }
+   439→  return safeSpawns[index % safeSpawns.length];
+   440→}
+   441→
+   442→function makePlayer(id: number, name: string, mapId: string, mapOverride?: ArenaMap): PlayerState {
+   443→  const map = mapOverride ?? getMapById(mapId);
+   444→  const spawn = getSpawnFromMap(id - 1, map, true);
+   445→  return {
+   446→    id,
+   447→    name,
+   448→    x: spawn.x,
+   449→    y: spawn.y,
+   450→    vx: 0,
+   451→    vy: 0,
+   452→    face: 1,
+   453→    onGround: false,
+   454→    spawnX: spawn.x,
+   455→    spawnY: spawn.y,
+   456→    punchCd: 0,
+   457→    hookCd: 0,
+   458→    stunLeft: 0,
+   459→    punchFx: 0,
+   460→    hookFx: 0,
+   461→    lastHitBy: null,
+   462→    lastHitLeft: 0,
+   463→    score: 0,
+   464→    respawnTick: 0,
+   465→    punchHeld: false,
+   466→    hookHeld: false,
+   467→    hookPullLeft: 0,
+   468→    hookTargetX: spawn.x,
+   469→    hookTargetY: spawn.y,
+   470→    coyoteLeft: 0,
+   471→    jumpBufferLeft: 0,
+   472→    jumpHeld: false,
+   473→  };
+   474→}
+   475→
+   476→function makeHostGame(hostName: string, mapId: string, customMapCode: string | null = null): GameState {
+   477→  const arena = customMapCode ? buildArenaMapFromCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
+   478→  return {
+   479→    mapId,
+   480→    customMapCode,
+   481→    matchEnded: false,
+   482→    winnerId: null,
+   483→    players: [makePlayer(1, hostName, mapId, arena)],
+   484→  };
+   485→}
+   486→
+   487→function respawnPlayer(player: PlayerState, map: ArenaMap) {
+   488→  const spawn = getSpawnFromMap(player.id - 1, map, true);
+   489→  player.spawnX = spawn.x;
+   490→  player.spawnY = spawn.y;
+   491→  player.x = spawn.x;
+   492→  // Spawn in the air, then fall onto the spawn platform.
+   493→  player.y = spawn.y - 260;
+   494→  player.vx = 0;
+   495→  player.vy = 0;
+   496→  player.stunLeft = 0;
+   497→  player.lastHitBy = null;
+   498→  player.lastHitLeft = 0;
+   499→  player.respawnTick += 1;
+   500→  player.punchHeld = false;
+   501→  player.hookHeld = false;
+   502→  player.hookPullLeft = 0;
+   503→  player.hookTargetX = spawn.x;
+   504→  player.hookTargetY = spawn.y;
+   505→  player.coyoteLeft = 0;
+   506→  player.jumpBufferLeft = 0;
+   507→  player.jumpHeld = false;
+   508→}
+   509→
+   510→function overlap(a: PlayerState, b: PlayerState): boolean {
+   511→  return a.x < b.x + PLAYER_W && a.x + PLAYER_W > b.x && a.y < b.y + PLAYER_H && a.y + PLAYER_H > b.y;
+   512→}
+   513→
+   514→function isNearBodyContact(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+   515→  const leftA = a.x;
+   516→  const rightA = a.x + PLAYER_W;
+   517→  const topA = a.y;
+   518→  const bottomA = a.y + PLAYER_H;
+   519→  const leftB = b.x;
+   520→  const rightB = b.x + PLAYER_W;
+   521→  const topB = b.y;
+   522→  const bottomB = b.y + PLAYER_H;
+   523→  const gapX = Math.max(0, Math.max(leftA, leftB) - Math.min(rightA, rightB));
+   524→  const gapY = Math.max(0, Math.max(topA, topB) - Math.min(bottomA, bottomB));
+   525→  const overlapY = Math.min(bottomA, bottomB) - Math.max(topA, topB);
+   526→  return gapX <= CONTACT_GAP_X && gapY <= CONTACT_GAP_Y && overlapY > PLAYER_H * 0.3;
+   527→}
+   528→
+   529→function pointInTriangle(
+   530→  px: number,
+   531→  py: number,
+   532→  ax: number,
+   533→  ay: number,
+   534→  bx: number,
+   535→  by: number,
+   536→  cx: number,
+   537→  cy: number,
+   538→): boolean {
+   539→  const v0x = cx - ax;
+   540→  const v0y = cy - ay;
+   541→  const v1x = bx - ax;
+   542→  const v1y = by - ay;
+   543→  const v2x = px - ax;
+   544→  const v2y = py - ay;
+   545→  const dot00 = v0x * v0x + v0y * v0y;
+   546→  const dot01 = v0x * v1x + v0y * v1y;
+   547→  const dot02 = v0x * v2x + v0y * v2y;
+   548→  const dot11 = v1x * v1x + v1y * v1y;
+   549→  const dot12 = v1x * v2x + v1y * v2y;
+   550→  const inv = 1 / (dot00 * dot11 - dot01 * dot01 || 1);
+   551→  const u = (dot11 * dot02 - dot01 * dot12) * inv;
+   552→  const v = (dot00 * dot12 - dot01 * dot02) * inv;
+   553→  return u >= 0 && v >= 0 && u + v <= 1;
+   554→}
+   555→
+   556→function playerHitsSpike(player: PlayerState, spike: Spike): boolean {
+   557→  const boxLeft = player.x;
+   558→  const boxTop = player.y;
+   559→  const boxRight = player.x + PLAYER_W;
+   560→  const boxBottom = player.y + PLAYER_H;
+   561→  if (boxRight <= spike.x || boxLeft >= spike.x + spike.size || boxBottom <= spike.y || boxTop >= spike.y + spike.size) {
+   562→    return false;
+   563→  }
+   564→
+   565→  const sx = spike.x;
+   566→  const sy = spike.y;
+   567→  const s = spike.size;
+   568→  const tri =
+   569→    spike.dir === "up"
+   570→      ? [sx, sy + s, sx + s, sy + s, sx + s / 2, sy]
+   571→      : spike.dir === "down"
+   572→        ? [sx, sy, sx + s, sy, sx + s / 2, sy + s]
+   573→        : spike.dir === "left"
+   574→          ? [sx, sy, sx, sy + s, sx + s, sy + s / 2]
+   575→          : [sx + s, sy, sx + s, sy + s, sx, sy + s / 2];
+   576→
+   577→  const samples: [number, number][] = [
+   578→    [boxLeft + 2, boxTop + 2],
+   579→    [boxRight - 2, boxTop + 2],
+   580→    [boxLeft + 2, boxBottom - 2],
+   581→    [boxRight - 2, boxBottom - 2],
+   582→    [(boxLeft + boxRight) / 2, (boxTop + boxBottom) / 2],
+   583→  ];
+   584→
+   585→  for (const [px, py] of samples) {
+   586→    if (pointInTriangle(px, py, tri[0], tri[1], tri[2], tri[3], tri[4], tri[5])) {
+   587→      return true;
+   588→    }
+   589→  }
+   590→  return false;
+   591→}
+   592→
+   593→function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number, map: ArenaMap): number | null {
+   594→  const disabled = player.stunLeft > 0;
+   595→  const left = !disabled && input.left;
+   596→  const right = !disabled && input.right;
+   597→  const jump = !disabled && input.jump;
+   598→  const jumpPressed = jump && !player.jumpHeld;
+   599→  player.jumpHeld = jump;
+   600→
+   601→  player.punchCd = Math.max(0, player.punchCd - dt);
+   602→  player.hookCd = Math.max(0, player.hookCd - dt);
+   603→  player.stunLeft = Math.max(0, player.stunLeft - dt);
+   604→  player.punchFx = Math.max(0, player.punchFx - dt);
+   605→  player.hookFx = Math.max(0, player.hookFx - dt);
+   606→  player.lastHitLeft = Math.max(0, player.lastHitLeft - dt);
+   607→  player.hookPullLeft = Math.max(0, player.hookPullLeft - dt);
+   608→  player.coyoteLeft = Math.max(0, player.coyoteLeft - dt);
+   609→  player.jumpBufferLeft = Math.max(0, player.jumpBufferLeft - dt);
+   610→  if (player.lastHitLeft <= 0) {
+   611→    player.lastHitBy = null;
+   612→  }
+   613→
+   614→  if (jumpPressed) {
+   615→    player.jumpBufferLeft = JUMP_BUFFER_TIME;
+   616→  }
+   617→  // Allow hold-to-jump: while W is held, keep a small jump buffer so landing can chain into the next jump.
+   618→  if (jump) {
+   619→    player.jumpBufferLeft = Math.max(player.jumpBufferLeft, JUMP_BUFFER_TIME);
+   620→  }
+   621→
+   622→  if (player.hookPullLeft > 0) {
+   623→    // Pull the hooked player toward the target over a few frames to avoid camera snap-jumps.
+   624→    const pullT = Math.min(1, dt * 24);
+   625→    player.x += (player.hookTargetX - player.x) * pullT;
+   626→    player.y += (player.hookTargetY - player.y) * pullT;
+   627→    player.vx = 0;
+   628→    player.vy = 0;
+   629→    player.onGround = false;
+   630→  }
+   631→
+   632→  if (left === right) {
+   633→    player.vx *= player.onGround ? 0.75 : 0.94;
+   634→  } else {
+   635→    player.vx = (left ? -1 : 1) * MOVE_SPEED;
+   636→    player.face = left ? -1 : 1;
+   637→  }
+   638→
+   639→  if (player.onGround) {
+   640→    player.coyoteLeft = COYOTE_TIME;
+   641→  }
+   642→
+   643→  if (player.jumpBufferLeft > 0 && player.onGround) {
+   644→    player.vy = -JUMP_SPEED;
+   645→    player.onGround = false;
+   646→    player.coyoteLeft = 0;
+   647→    player.jumpBufferLeft = 0;
+   648→  }
+   649→
+   650→  if (player.hookPullLeft <= 0) {
+   651→    player.vy += GRAVITY * dt;
+   652→    if (!jump && player.vy < 0) {
+   653→      player.vy += GRAVITY * (JUMP_CUT_GRAVITY_MULT - 1) * dt;
+   654→    }
+   655→  }
+   656→
+   657→  const prevX = player.x;
+   658→  const prevY = player.y;
+   659→
+   660→  if (player.hookPullLeft <= 0) {
+   661→    player.x += player.vx * dt;
+   662→  }
+   663→
+   664→  for (const p of map.platforms) {
+   665→    const overlaps = player.x < p.x + p.w && player.x + PLAYER_W > p.x && player.y < p.y + p.h && player.y + PLAYER_H > p.y;
+   666→    if (!overlaps) continue;
+   667→    const prevRight = prevX + PLAYER_W;
+   668→    const prevLeft = prevX;
+   669→    const currRight = player.x + PLAYER_W;
+   670→    const currLeft = player.x;
+   671→    const overlapVert = player.y + PLAYER_H > p.y + 1 && player.y < p.y + p.h - 1;
+   672→    if (!overlapVert) continue;
+   673→
+   674→    if (player.vx > 0 && prevRight <= p.x && currRight >= p.x) {
+   675→      player.x = p.x - PLAYER_W;
+   676→      player.vx = 0;
+   677→    } else if (player.vx < 0 && prevLeft >= p.x + p.w && currLeft <= p.x + p.w) {
+   678→      player.x = p.x + p.w;
+   679→      player.vx = 0;
+   680→    }
+   681→  }
+   682→
+   683→  const prevYAfterX = player.y;
+   684→  if (player.hookPullLeft <= 0) {
+   685→    player.y += player.vy * dt;
+   686→    player.onGround = false;
+   687→  }
+   688→
+   689→  for (const p of map.platforms) {
+   690→    const overlaps = player.x < p.x + p.w && player.x + PLAYER_W > p.x && player.y < p.y + p.h && player.y + PLAYER_H > p.y;
+   691→    if (!overlaps) continue;
+   692→    const prevBottom = prevYAfterX + PLAYER_H;
+   693→    const prevTop = prevYAfterX;
+   694→    const currBottom = player.y + PLAYER_H;
+   695→    const currTop = player.y;
+   696→    const overlapHoriz = player.x + PLAYER_W > p.x + 1 && player.x < p.x + p.w - 1;
+   697→    if (!overlapHoriz) continue;
+   698→
+   699→    if (player.vy > 0 && prevBottom <= p.y && currBottom >= p.y) {
+   700→      player.y = p.y - PLAYER_H;
+   701→      player.vy = 0;
+   702→      player.onGround = true;
+   703→    } else if (player.vy < 0 && prevTop >= p.y + p.h && currTop <= p.y + p.h) {
+   704→      player.y = p.y + p.h;
+   705→      player.vy = 0;
+   706→    }
+   707→  }
+   708→
+   709→  // Fallback depenetration for rare edge-cases after knockback/hook snaps.
+   710→  for (const p of map.platforms) {
+   711→    const overlaps = player.x < p.x + p.w && player.x + PLAYER_W > p.x && player.y < p.y + p.h && player.y + PLAYER_H > p.y;
+   712→    if (!overlaps) continue;
+   713→    const ox = Math.min(player.x + PLAYER_W, p.x + p.w) - Math.max(player.x, p.x);
+   714→    const oy = Math.min(player.y + PLAYER_H, p.y + p.h) - Math.max(player.y, p.y);
+   715→    if (ox <= 0 || oy <= 0) continue;
+   716→    if (ox < oy) {
+   717→      if (prevX + PLAYER_W / 2 <= p.x + p.w / 2) {
+   718→        player.x -= ox + 0.01;
+   719→      } else {
+   720→        player.x += ox + 0.01;
+   721→      }
+   722→      player.vx = 0;
+   723→    } else {
+   724→      if (prevY + PLAYER_H / 2 <= p.y + p.h / 2) {
+   725→        player.y -= oy + 0.01;
+   726→        player.onGround = true;
+   727→      } else {
+   728→        player.y += oy + 0.01;
+   729→      }
+   730→      player.vy = 0;
+   731→    }
+   732→  }
+   733→
+   734→  if (map.wallLeft) {
+   735→    player.x = Math.max(0, player.x);
+   736→  }
+   737→  if (map.wallRight) {
+   738→    player.x = Math.min(player.x, map.width - PLAYER_W);
+   739→  }
+   740→
+   741→  const outLeftVoid = !map.wallLeft && player.x < -220;
+   742→  const outRightVoid = !map.wallRight && player.x > map.width + 220;
+   743→  const touchSpike = (map.spikes ?? []).some((sp) => playerHitsSpike(player, sp));
+   744→  if (player.y > ARENA_HEIGHT + 320 || outLeftVoid || outRightVoid || touchSpike) {
+   745→    const killerId = player.lastHitLeft > 0 ? player.lastHitBy : null;
+   746→    respawnPlayer(player, map);
+   747→    return killerId;
+   748→  }
+   749→
+   750→  return null;
+   751→}
+   752→
+   753→function pickTarget(actor: PlayerState, players: PlayerState[], range: number, verticalRange: number): PlayerState | null {
+   754→  let chosen: PlayerState | null = null;
+   755→  let bestDist = Number.POSITIVE_INFINITY;
+   756→
+   757→  for (const candidate of players) {
+   758→    if (candidate.id === actor.id) continue;
+   759→    const dx = candidate.x + PLAYER_W / 2 - (actor.x + PLAYER_W / 2);
+   760→    const dy = Math.abs(candidate.y - actor.y);
+   761→    if (Math.abs(dx) > range || dy > verticalRange) continue;
+   762→    if (Math.sign(dx) !== actor.face) continue;
+   763→
+   764→    const dist = Math.abs(dx);
+   765→    if (dist < bestDist) {
+   766→      bestDist = dist;
+   767→      chosen = candidate;
+   768→    }
+   769→  }
+   770→
+   771→  return chosen;
+   772→}
+   773→
+   774→function processCombat(actor: PlayerState, players: PlayerState[], input: InputState) {
+   775→  const wantsPunch = input.punch && !actor.punchHeld;
+   776→  const wantsHook = input.hook && !actor.hookHeld;
+   777→  actor.punchHeld = input.punch;
+   778→  actor.hookHeld = input.hook;
+   779→
+   780→  if (actor.stunLeft > 0) return;
+   781→
+   782→  if (wantsPunch && actor.punchCd <= 0) {
+   783→    actor.punchCd = PUNCH_COOLDOWN;
+   784→    actor.punchFx = 0.15;
+   785→    const target = pickTarget(actor, players, PUNCH_RANGE, 56);
+   786→    if (target) {
+   787→      target.vx = actor.face * PUNCH_PUSH_X;
+   788→      target.vy = -PUNCH_PUSH_Y;
+   789→      target.lastHitBy = actor.id;
+   790→      target.lastHitLeft = KILL_CREDIT_TIME;
+   791→    }
+   792→  }
+   793→
+   794→  if (wantsHook && actor.hookCd <= 0) {
+   795→    actor.hookCd = HOOK_COOLDOWN;
+   796→    actor.hookFx = 0.2;
+   797→    const target = pickTarget(actor, players, HOOK_RANGE, 76);
+   798→    if (target) {
+   799→      target.hookTargetX = actor.x + actor.face * (PLAYER_W + 10);
+   800→      target.hookTargetY = actor.y;
+   801→      target.hookPullLeft = HOOK_PULL_TIME;
+   802→      target.vx = 0;
+   803→      target.vy = 0;
+   804→      target.stunLeft = HOOK_STUN;
+   805→      target.lastHitBy = actor.id;
+   806→      target.lastHitLeft = KILL_CREDIT_TIME;
+   807→    }
+   808→  }
+   809→}
+   810→
+   811→function resolvePlayerCollisions(
+   812→  players: PlayerState[],
+   813→  map: ArenaMap,
+   814→  prevPosById: Map<number, { x: number; y: number }>,
+   815→) {
+   816→  // Run a few passes so fast pushes do not leave unresolved overlap.
+   817→  for (let pass = 0; pass < 3; pass += 1) {
+   818→    let changed = false;
+   819→    for (let i = 0; i < players.length; i += 1) {
+   820→      for (let j = i + 1; j < players.length; j += 1) {
+   821→        const a = players[i];
+   822→        const b = players[j];
+   823→        const prevA = prevPosById.get(a.id) ?? { x: a.x, y: a.y };
+   824→        const prevB = prevPosById.get(b.id) ?? { x: b.x, y: b.y };
+   825→
+   826→        if (!overlap(a, b)) {
+   827→          // Prevent same-frame horizontal cross-through when two players body-push each other.
+   828→          const prevDelta = prevA.x + PLAYER_W / 2 - (prevB.x + PLAYER_W / 2);
+   829→          const currDelta = a.x + PLAYER_W / 2 - (b.x + PLAYER_W / 2);
+   830→          const verticalOverlap = Math.min(a.y + PLAYER_H, b.y + PLAYER_H) - Math.max(a.y, b.y);
+   831→          if (verticalOverlap > 10 && prevDelta !== 0 && Math.sign(prevDelta) !== Math.sign(currDelta)) {
+   832→            const keepAOnLeft = prevDelta < 0;
+   833→            const centerMid = (a.x + PLAYER_W / 2 + (b.x + PLAYER_W / 2)) / 2;
+   834→            if (keepAOnLeft) {
+   835→              a.x = centerMid - PLAYER_W - 0.02;
+   836→              b.x = centerMid + 0.02;
+   837→              if (a.vx > 0) a.vx = 0;
+   838→              if (b.vx < 0) b.vx = 0;
+   839→            } else {
+   840→              b.x = centerMid - PLAYER_W - 0.02;
+   841→              a.x = centerMid + 0.02;
+   842→              if (a.vx < 0) a.vx = 0;
+   843→              if (b.vx > 0) b.vx = 0;
+   844→            }
+   845→            changed = true;
+   846→          }
+   847→          continue;
+   848→        }
+   849→
+   850→        const overlapX = Math.min(a.x + PLAYER_W, b.x + PLAYER_W) - Math.max(a.x, b.x);
+   851→        const overlapY = Math.min(a.y + PLAYER_H, b.y + PLAYER_H) - Math.max(a.y, b.y);
+   852→        if (overlapX <= 0 || overlapY <= 0) continue;
+   853→
+   854→        const slop = 0.35;
+   855→        const fixX = Math.max(0.01, overlapX - slop);
+   856→        const fixY = Math.max(0.01, overlapY - 0.2);
+   857→
+   858→        const aAboveB = a.y + PLAYER_H / 2 <= b.y + PLAYER_H / 2;
+   859→        const top = aAboveB ? a : b;
+   860→        const bottom = aAboveB ? b : a;
+   861→        const prevTop = aAboveB ? prevA : prevB;
+   862→        const prevBottom = aAboveB ? prevB : prevA;
+   863→        const headPenetration = top.y + PLAYER_H - bottom.y;
+   864→        const topWasAbove = prevTop.y + PLAYER_H <= prevBottom.y + 4;
+   865→        const bottomWasBelow = prevBottom.y >= prevTop.y + PLAYER_H - 4;
+   866→
+   867→        // Stable stomp: when someone comes from above, keep it vertical-only.
+   868→        if (topWasAbove && top.vy >= 0 && headPenetration <= 16) {
+   869→          top.y = bottom.y - PLAYER_H - 0.01;
+   870→          top.vy = 0;
+   871→          top.onGround = true;
+   872→          changed = true;
+   873→          continue;
+   874→        }
+   875→
+   876→        // Head bump from below: stop upward motion, never convert it into horizontal shove.
+   877→        const bottomStillBelowCenter = bottom.y + PLAYER_H / 2 > top.y + PLAYER_H / 2 + 1;
+   878→        if (bottomWasBelow && bottom.vy < 0 && bottomStillBelowCenter) {
+   879→          bottom.y = top.y + PLAYER_H + 0.01;
+   880→          bottom.vy = 0;
+   881→          changed = true;
+   882→          continue;
+   883→        }
+   884→
+   885→        const prevCenterA = prevA.x + PLAYER_W / 2;
+   886→        const prevCenterB = prevB.x + PLAYER_W / 2;
+   887→        const nearVerticalStack =
+   888→          Math.abs(prevCenterA - prevCenterB) < PLAYER_W * 0.45 &&
+   889→          (topWasAbove || bottomWasBelow || overlapY < overlapX * 0.72);
+   890→        if (nearVerticalStack) {
+   891→          // In tight vertical stacks, do not force the upper player upward (causes squeeze-launch bugs).
+   892→          if (top.vy > 0) {
+   893→            top.y -= fixY + 0.01;
+   894→            top.vy = 0;
+   895→            top.onGround = true;
+   896→            changed = true;
+   897→            continue;
+   898→          }
+   899→          if (bottom.vy < 0) {
+   900→            bottom.y += fixY + 0.01;
+   901→            bottom.vy = 0;
+   902→            changed = true;
+   903→            continue;
+   904→          }
+   905→          // If both are almost vertically stacked and neither is actively moving vertically,
+   906→          // keep the relation vertical-only so the lower player cannot side-push the upper one.
+   907→          const restingStack = Math.abs(top.vy) < 20 && Math.abs(bottom.vy) < 20;
+   908→          if (restingStack && top.y + PLAYER_H > bottom.y) {
+   909→            top.y = bottom.y - PLAYER_H - 0.01;
+   910→            if (top.vy > 0) top.vy = 0;
+   911→            top.onGround = true;
+   912→            changed = true;
+   913→            continue;
+   914→          }
+   915→        }
+   916→
+   917→        // Default to horizontal separation to avoid jump+push teleport artifacts.
+   918→        const sep = fixX / 2 + 0.01;
+   919→        const aLeftOfB =
+   920→          Math.abs(prevCenterA - prevCenterB) > 0.1
+   921→            ? prevCenterA <= prevCenterB
+   922→            : a.x + PLAYER_W / 2 <= b.x + PLAYER_W / 2;
+   923→        if (aLeftOfB) {
+   924→          a.x -= sep;
+   925→          b.x += sep;
+   926→          if (a.vx > 0) a.vx = 0;
+   927→          if (b.vx < 0) b.vx = 0;
+   928→        } else {
+   929→          a.x += sep;
+   930→          b.x -= sep;
+   931→          if (a.vx < 0) a.vx = 0;
+   932→          if (b.vx > 0) b.vx = 0;
+   933→        }
+   934→
+   935→        changed = true;
+   936→      }
+   937→    }
+   938→
+   939→    for (const p of players) {
+   940→      if (map.wallLeft) p.x = Math.max(0, p.x);
+   941→      if (map.wallRight) p.x = Math.min(map.width - PLAYER_W, p.x);
+   942→    }
+   943→    if (!changed) break;
+   944→  }
+   945→}
+   946→
+   947→function simulate(state: GameState, inputs: Record<number, InputState>, dt: number): GameState {
+   948→  if (state.matchEnded) {
+   949→    return state;
+   950→  }
+   951→
+   952→  const map = mapFromState(state);
+   953→  const next: GameState = {
+   954→    mapId: state.mapId,
+   955→    customMapCode: state.customMapCode,
+   956→    matchEnded: state.matchEnded,
+   957→    winnerId: state.winnerId,
+   958→    players: state.players.map((p) => ({ ...p })),
+   959→  };
+   960→  const prevPosById = new Map(next.players.map((p) => [p.id, { x: p.x, y: p.y }]));
+   961→
+   962→  const killsByPlayer: Record<number, number> = {};
+   963→
+   964→  for (const pl of next.players) {
+   965→    const killerId = updatePlayerPhysics(pl, inputs[pl.id] ?? initialInput(), dt, map);
+   966→    if (killerId && killerId !== pl.id) {
+   967→      killsByPlayer[killerId] = (killsByPlayer[killerId] ?? 0) + 1;
+   968→    }
+   969→  }
+   970→
+   971→  for (const pl of next.players) {
+   972→    processCombat(pl, next.players, inputs[pl.id] ?? initialInput());
+   973→  }
+   974→
+   975→  resolvePlayerCollisions(next.players, map, prevPosById);
+   976→
+   977→  if (Object.keys(killsByPlayer).length > 0) {
+   978→    next.players = next.players.map((pl) => {
+   979→      const gain = killsByPlayer[pl.id] ?? 0;
+   980→      return gain > 0 ? { ...pl, score: pl.score + gain } : pl;
+   981→    });
+   982→
+   983→    const winner = next.players.find((p) => p.score >= SCORE_TO_WIN);
+   984→    if (winner) {
+   985→      next.matchEnded = true;
+   986→      next.winnerId = winner.id;
+   987→    }
+   988→  }
+   989→
+   990→  return next;
+   991→}
+   992→
+   993→function clampView(v: number, worldWidth: number, viewWidth: number): number {
+   994→  const maxX = Math.max(0, worldWidth - viewWidth);
+   995→  return Math.max(0, Math.min(v, maxX));
+   996→}
+   997→
+   998→function clampPlayerXToMap(x: number, map: ArenaMap): number {
+   999→  let nextX = x;
+  1000→  if (map.wallLeft) nextX = Math.max(0, nextX);
+  1001→  if (map.wallRight) nextX = Math.min(map.width - PLAYER_W, nextX);
+  1002→  return nextX;
+  1003→}
+  1004→
+  1005→function stepCamera(current: number, target: number, dt: number): number {
+  1006→  const maxDelta = CAMERA_MAX_SPEED * dt;
+  1007→  const delta = target - current;
+  1008→  if (Math.abs(delta) <= maxDelta) return target;
+  1009→  return current + Math.sign(delta) * maxDelta;
+  1010→}
+  1011→
+  1012→function stepCameraWithSpeed(current: number, target: number, dt: number, speed: number): number {
+  1013→  const maxDelta = speed * dt;
+  1014→  const delta = target - current;
+  1015→  if (Math.abs(delta) <= maxDelta) return target;
+  1016→  return current + Math.sign(delta) * maxDelta;
+  1017→}
+  1018→
+  1019→function playerColor(id: number): string {
+  1020→  const hue = (id * 67) % 360;
+  1021→  return `hsl(${hue} 85% 62%)`;
+  1022→}
+  1023→
+  1024→type VisualPlayer = {
+  1025→  id: number;
+  1026→  x: number;
+  1027→  y: number;
+  1028→};
+  1029→
+  1030→type RenderFrame = {
+  1031→  visualPlayers: VisualPlayer[];
+  1032→  viewX: number;
+  1033→};
+  1034→
+  1035→function toVisualPlayers(players: PlayerState[]): VisualPlayer[] {
+  1036→  return players.map((p) => ({ id: p.id, x: p.x, y: p.y }));
+  1037→}
+  1038→
+  1039→export default function App() {
+  1040→  const [role, setRole] = useState<Role>("menu");
+  1041→  const [status, setStatus] = useState("输入昵称后创建或加入房间");
+  1042→  const [nickname, setNickname] = useState("玩家");
+  1043→  const [roomId, setRoomId] = useState("");
+  1044→  const [roomList, setRoomList] = useState<RoomListEntry[]>([]);
+  1045→  const [selectedMapId, setSelectedMapId] = useState(MAPS[0].id);
+  1046→  const [createMapCode, setCreateMapCode] = useState("");
+  1047→  const [editorOpen, setEditorOpen] = useState(false);
+  1048→  const [editorMapName, setEditorMapName] = useState("我的地图");
+  1049→  const [editorCodeInput, setEditorCodeInput] = useState("");
+  1050→  const [editorSelectedBlock, setEditorSelectedBlock] = useState<TileId | null>(2);
+  1051→  const [editorTiles, setEditorTiles] = useState<Record<string, TileId>>({
+  1052→    "2,9": 2,
+  1053→    "3,9": 2,
+  1054→    "4,9": 2,
+  1055→    "5,9": 2,
+  1056→    "8,8": 2,
+  1057→    "9,8": 2,
+  1058→    "12,7": 2,
+  1059→    "1,8": 1,
+  1060→    "6,8": 1,
+  1061→    "11,6": 1,
+  1062→  });
+  1063→  const [editorPan, setEditorPan] = useState({ x: -200, y: -80 });
+  1064→  const [myPlayerId, setMyPlayerId] = useState<number>(1);
+  1065→  const [game, setGame] = useState<GameState>(() => makeHostGame("玩家", MAPS[0].id));
+  1066→  const [renderFrame, setRenderFrame] = useState<RenderFrame>(() => ({
+  1067→    visualPlayers: toVisualPlayers(makeHostGame("玩家", MAPS[0].id).players),
+  1068→    viewX: 0,
+  1069→  }));
+  1070→  const [cameraWidth, setCameraWidth] = useState(CAMERA_DEFAULT_VIEW_WIDTH);
+  1071→
+  1072→  const peerRef = useRef<Peer | null>(null);
+  1073→  const connRef = useRef<DataConnection | null>(null);
+  1074→  const hostConnsRef = useRef<Map<number, DataConnection>>(new Map());
+  1075→  const connToPlayerRef = useRef<Map<string, number>>(new Map());
+  1076→  const nextPlayerIdRef = useRef(2);
+  1077→
+  1078→  const localInputRef = useRef<InputState>(initialInput());
+  1079→  const hostInputsRef = useRef<Record<number, InputState>>({ 1: initialInput() });
+  1080→  const gameRef = useRef<GameState>(game);
+  1081→  const lastSentNicknameRef = useRef("");
+  1082→  const lastSentInputRef = useRef<InputState>(initialInput());
+  1083→  const lastInputSentAtRef = useRef(0);
+  1084→  const lastHostUiSyncAtRef = useRef(0);
+  1085→  const lastGuestUiSyncAtRef = useRef(0);
+  1086→  const lastRespawnTickRef = useRef(0);
+  1087→  const lastServerSampleRef = useRef<Map<number, { x: number; y: number; vx: number; vy: number; onGround: boolean }>>(new Map());
+  1088→  const lastGroundYRef = useRef<Map<number, number>>(new Map());
+  1089→  const lobbyPeerRef = useRef<Peer | null>(null);
+  1090→  const lobbyConnRef = useRef<DataConnection | null>(null);
+  1091→  const lobbyClientsRef = useRef<Map<string, DataConnection>>(new Map());
+  1092→  const lobbyRoomsRef = useRef<Map<string, RoomListEntry>>(new Map());
+  1093→  const lobbyIsRelayRef = useRef(false);
+  1094→  const lobbyReconnectTimerRef = useRef<number | null>(null);
+  1095→  const arenaRef = useRef<HTMLDivElement | null>(null);
+  1096→  const editorViewportRef = useRef<HTMLDivElement | null>(null);
+  1097→
+  1098→  function applyLobbyRooms(silent = true) {
+  1099→    const cleaned = sanitizeRoomList([...lobbyRoomsRef.current.values()]);
+  1100→    lobbyRoomsRef.current = new Map(cleaned.map((room) => [room.id, room]));
+  1101→    setRoomList(cleaned);
+  1102→    if (!silent) {
+  1103→      setStatus(cleaned.length > 0 ? `房间列表已刷新，共 ${cleaned.length} 个` : "房间列表已刷新，暂无可用房间");
+  1104→    }
+  1105→  }
+  1106→
+  1107→  function broadcastLobbySync() {
+  1108→    if (!lobbyIsRelayRef.current) return;
+  1109→    const rooms = sanitizeRoomList([...lobbyRoomsRef.current.values()]);
+  1110→    const msg: LobbyMessage = { type: "lobby-sync", rooms };
+  1111→    for (const conn of lobbyClientsRef.current.values()) {
+  1112→      if (conn.open) conn.send(msg);
+  1113→    }
+  1114→    applyLobbyRooms(true);
+  1115→  }
+  1116→
+  1117→  function upsertLobbyEntry(entry: RoomListEntry) {
+  1118→    lobbyRoomsRef.current.set(entry.id, entry);
+  1119→    if (lobbyIsRelayRef.current) {
+  1120→      broadcastLobbySync();
+  1121→      return;
+  1122→    }
+  1123→    const msg: LobbyMessage = { type: "lobby-upsert", entry };
+  1124→    if (lobbyConnRef.current?.open) {
+  1125→      lobbyConnRef.current.send(msg);
+  1126→    }
+  1127→    applyLobbyRooms(true);
+  1128→  }
+  1129→
+  1130→  function removeLobbyEntry(roomKey: string) {
+  1131→    lobbyRoomsRef.current.delete(roomKey);
+  1132→    if (lobbyIsRelayRef.current) {
+  1133→      broadcastLobbySync();
+  1134→      return;
+  1135→    }
+  1136→    const msg: LobbyMessage = { type: "lobby-remove", roomId: roomKey };
+  1137→    if (lobbyConnRef.current?.open) {
+  1138→      lobbyConnRef.current.send(msg);
+  1139→    }
+  1140→    applyLobbyRooms(true);
+  1141→  }
+  1142→
+  1143→  async function refreshRooms(silent = false) {
+  1144→    const request: LobbyMessage = { type: "lobby-refresh" };
+  1145→    if (lobbyIsRelayRef.current) {
+  1146→      broadcastLobbySync();
+  1147→      if (!silent) {
+  1148→        applyLobbyRooms(false);
+  1149→      }
+  1150→      return;
+  1151→    }
+  1152→    if (lobbyConnRef.current?.open) {
+  1153→      lobbyConnRef.current.send(request);
+  1154→      if (!silent) {
+  1155→        setStatus("正在刷新房间列表...");
+  1156→      }
+  1157→      return;
+  1158→    }
+  1159→    applyLobbyRooms(silent);
+  1160→    if (!silent) {
+  1161→      setStatus("大厅连接中，请稍后再刷新");
+  1162→    }
+  1163→  }
+  1164→
+  1165→  function publishRoomSnapshot(targetRoomId: string) {
+  1166→    const host = gameRef.current.players.find((p) => p.id === 1);
+  1167→    const map = mapFromState(gameRef.current);
+  1168→    upsertLobbyEntry({
+  1169→      id: targetRoomId,
+  1170→      host: host?.name ?? "主机",
+  1171→      mapId: gameRef.current.customMapCode ? "custom" : map.id,
+  1172→      mapName: map.name,
+  1173→      players: gameRef.current.players.length,
+  1174→      updatedAt: Date.now(),
+  1175→    });
+  1176→  }
+  1177→
+  1178→  function applyIncomingGuestState(nextState: GameState) {
+  1179→    const prev = gameRef.current;
+  1180→    gameRef.current = nextState;
+  1181→    const now = performance.now();
+  1182→    const majorChanged =
+  1183→      prev.mapId !== nextState.mapId ||
+  1184→      prev.players.length !== nextState.players.length ||
+  1185→      prev.matchEnded !== nextState.matchEnded ||
+  1186→      prev.winnerId !== nextState.winnerId;
+  1187→    if (majorChanged || now - lastGuestUiSyncAtRef.current > GUEST_UI_SYNC_MS) {
+  1188→      lastGuestUiSyncAtRef.current = now;
+  1189→      setGame(nextState);
+  1190→    }
+  1191→  }
+  1192→
+  1193→  useEffect(() => {
+  1194→    void refreshRooms(true);
+  1195→  }, []);
+  1196→
+  1197→  useEffect(() => {
+  1198→    let stopped = false;
+  1199→
+  1200→    const clearLobbyHandles = () => {
+  1201→      lobbyConnRef.current?.close();
+  1202→      lobbyConnRef.current = null;
+  1203→      for (const conn of lobbyClientsRef.current.values()) {
+  1204→        conn.close();
+  1205→      }
+  1206→      lobbyClientsRef.current.clear();
+  1207→      lobbyPeerRef.current?.destroy();
+  1208→      lobbyPeerRef.current = null;
+  1209→      lobbyIsRelayRef.current = false;
+  1210→      if (lobbyReconnectTimerRef.current) {
+  1211→        window.clearTimeout(lobbyReconnectTimerRef.current);
+  1212→        lobbyReconnectTimerRef.current = null;
+  1213→      }
+  1214→    };
+  1215→
+  1216→    const scheduleReconnect = () => {
+  1217→      if (stopped || lobbyReconnectTimerRef.current) return;
+  1218→      lobbyReconnectTimerRef.current = window.setTimeout(() => {
+  1219→        lobbyReconnectTimerRef.current = null;
+  1220→        initLobbyPeer();
+  1221→      }, 1200);
+  1222→    };
+  1223→
+  1224→    const handleLobbyMessage = (msg: LobbyMessage, conn?: DataConnection) => {
+  1225→      if (msg.type === "lobby-sync") {
+  1226→        lobbyRoomsRef.current = new Map(msg.rooms.map((r) => [r.id, r]));
+  1227→        applyLobbyRooms(true);
+  1228→        return;
+  1229→      }
+  1230→      if (msg.type === "lobby-upsert") {
+  1231→        lobbyRoomsRef.current.set(msg.entry.id, msg.entry);
+  1232→        if (lobbyIsRelayRef.current) {
+  1233→          broadcastLobbySync();
+  1234→        } else {
+  1235→          applyLobbyRooms(true);
+  1236→        }
+  1237→        return;
+  1238→      }
+  1239→      if (msg.type === "lobby-remove") {
+  1240→        lobbyRoomsRef.current.delete(msg.roomId);
+  1241→        if (lobbyIsRelayRef.current) {
+  1242→          broadcastLobbySync();
+  1243→        } else {
+  1244→          applyLobbyRooms(true);
+  1245→        }
+  1246→        return;
+  1247→      }
+  1248→      if (msg.type === "lobby-refresh" && lobbyIsRelayRef.current && conn?.open) {
+  1249→        const rooms = sanitizeRoomList([...lobbyRoomsRef.current.values()]);
+  1250→        conn.send({ type: "lobby-sync", rooms } as LobbyMessage);
+  1251→      }
+  1252→    };
+  1253→
+  1254→    const initClientPeer = () => {
+  1255→      const peer = new Peer();
+  1256→      lobbyPeerRef.current = peer;
+  1257→      lobbyIsRelayRef.current = false;
+  1258→
+  1259→      peer.on("open", () => {
+  1260→        const conn = peer.connect(LOBBY_RELAY_ID);
+  1261→        lobbyConnRef.current = conn;
+  1262→        conn.on("open", () => {
+  1263→          conn.send({ type: "lobby-refresh" } as LobbyMessage);
+  1264→        });
+  1265→        conn.on("data", (raw) => handleLobbyMessage(raw as LobbyMessage));
+  1266→        conn.on("close", scheduleReconnect);
+  1267→        conn.on("error", scheduleReconnect);
+  1268→      });
+  1269→
+  1270→      peer.on("error", scheduleReconnect);
+  1271→      peer.on("disconnected", scheduleReconnect);
+  1272→      peer.on("close", scheduleReconnect);
+  1273→    };
+  1274→
+  1275→    const initLobbyPeer = () => {
+  1276→      if (stopped) return;
+  1277→      clearLobbyHandles();
+  1278→      const relayPeer = new Peer(LOBBY_RELAY_ID);
+  1279→      lobbyPeerRef.current = relayPeer;
+  1280→
+  1281→      relayPeer.on("open", () => {
+  1282→        lobbyIsRelayRef.current = true;
+  1283→        applyLobbyRooms(true);
+  1284→      });
+  1285→
+  1286→      relayPeer.on("connection", (conn) => {
+  1287→        lobbyClientsRef.current.set(conn.peer, conn);
+  1288→        conn.on("open", () => {
+  1289→          const rooms = sanitizeRoomList([...lobbyRoomsRef.current.values()]);
+  1290→          conn.send({ type: "lobby-sync", rooms } as LobbyMessage);
+  1291→        });
+  1292→        conn.on("data", (raw) => handleLobbyMessage(raw as LobbyMessage, conn));
+  1293→        conn.on("close", () => {
+  1294→          lobbyClientsRef.current.delete(conn.peer);
+  1295→        });
+  1296→      });
+  1297→
+  1298→      relayPeer.on("error", (err) => {
+  1299→        if (err.type === "unavailable-id") {
+  1300→          clearLobbyHandles();
+  1301→          initClientPeer();
+  1302→          return;
+  1303→        }
+  1304→        scheduleReconnect();
+  1305→      });
+  1306→
+  1307→      relayPeer.on("close", scheduleReconnect);
+  1308→      relayPeer.on("disconnected", scheduleReconnect);
+  1309→    };
+  1310→
+  1311→    initLobbyPeer();
+  1312→
+  1313→    return () => {
+  1314→      stopped = true;
+  1315→      clearLobbyHandles();
+  1316→    };
+  1317→  }, []);
+  1318→
+  1319→  useEffect(() => {
+  1320→    if (role !== "host" || !roomId) return;
+  1321→    const tick = window.setInterval(() => {
+  1322→      publishRoomSnapshot(roomId);
+  1323→    }, 1500);
+  1324→    return () => window.clearInterval(tick);
+  1325→  }, [role, roomId, game.mapId, game.customMapCode]);
+  1326→
+  1327→  useEffect(() => {
+  1328→    const onUnload = () => {
+  1329→      if (role === "host" && roomId) {
+  1330→        removeLobbyEntry(roomId);
+  1331→      }
+  1332→    };
+  1333→    window.addEventListener("beforeunload", onUnload);
+  1334→    return () => window.removeEventListener("beforeunload", onUnload);
+  1335→  }, [role, roomId]);
+  1336→
+  1337→  useEffect(() => {
+  1338→    gameRef.current = game;
+  1339→  }, [game]);
+  1340→
+  1341→  useEffect(() => {
+  1342→    const el = arenaRef.current;
+  1343→    if (!el) return;
+  1344→    const updateWidth = () => {
+  1345→      setCameraWidth(Math.max(320, Math.round(el.clientWidth)));
+  1346→    };
+  1347→    updateWidth();
+  1348→    const observer = new ResizeObserver(updateWidth);
+  1349→    observer.observe(el);
+  1350→    window.addEventListener("resize", updateWidth);
+  1351→    return () => {
+  1352→      observer.disconnect();
+  1353→      window.removeEventListener("resize", updateWidth);
+  1354→    };
+  1355→  }, []);
+  1356→
+  1357→  useEffect(() => {
+  1358→    const onKey = (ev: KeyboardEvent, down: boolean) => {
+  1359→      const key = inputMap[ev.code];
+  1360→      if (!key) return;
+  1361→      ev.preventDefault();
+  1362→      localInputRef.current = { ...localInputRef.current, [key]: down };
+  1363→    };
+  1364→
+  1365→    const kd = (ev: KeyboardEvent) => onKey(ev, true);
+  1366→    const ku = (ev: KeyboardEvent) => onKey(ev, false);
+  1367→    const resetInput = () => {
+  1368→      localInputRef.current = initialInput();
+  1369→    };
+  1370→    window.addEventListener("keydown", kd);
+  1371→    window.addEventListener("keyup", ku);
+  1372→    window.addEventListener("blur", resetInput);
+  1373→    document.addEventListener("visibilitychange", resetInput);
+  1374→    return () => {
+  1375→      window.removeEventListener("keydown", kd);
+  1376→      window.removeEventListener("keyup", ku);
+  1377→      window.removeEventListener("blur", resetInput);
+  1378→      document.removeEventListener("visibilitychange", resetInput);
+  1379→    };
+  1380→  }, []);
+  1381→
+  1382→  useEffect(() => {
+  1383→    if (role !== "host") return;
+  1384→
+  1385→    let prev = performance.now();
+  1386→    let accumulator = 0;
+  1387→    let lastBroadcast = 0;
+  1388→
+  1389→    const timer = window.setInterval(() => {
+  1390→      const now = performance.now();
+  1391→      const frame = Math.min(1, (now - prev) / 1000);
+  1392→      prev = now;
+  1393→      accumulator += frame;
+  1394→
+  1395→      hostInputsRef.current[1] = localInputRef.current;
+  1396→
+  1397→      let steps = 0;
+  1398→      let next = gameRef.current;
+  1399→      while (accumulator >= NET_STEP && steps < 120) {
+  1400→        next = simulate(next, hostInputsRef.current, NET_STEP);
+  1401→        accumulator -= NET_STEP;
+  1402→        steps += 1;
+  1403→      }
+  1404→
+  1405→      if (steps > 0) {
+  1406→        gameRef.current = next;
+  1407→        if (now - lastHostUiSyncAtRef.current >= HOST_UI_SYNC_MS) {
+  1408→          lastHostUiSyncAtRef.current = now;
+  1409→          setGame(next);
+  1410→        }
+  1411→      }
+  1412→
+  1413→      if (now - lastBroadcast > HOST_BROADCAST_MS) {
+  1414→        const msg: NetStateMessage = { type: "state", state: gameRef.current };
+  1415→        for (const conn of hostConnsRef.current.values()) {
+  1416→          if (conn.open) conn.send(msg);
+  1417→        }
+  1418→        lastBroadcast = now;
+  1419→      }
+  1420→
+  1421→      if (accumulator > NET_STEP * 6) {
+  1422→        accumulator = NET_STEP * 2;
+  1423→      }
+  1424→    }, 16);
+  1425→
+  1426→    return () => {
+  1427→      window.clearInterval(timer);
+  1428→    };
+  1429→  }, [role]);
+  1430→
+  1431→  useEffect(() => {
+  1432→    if (role !== "guest" || !connRef.current) return;
+  1433→    const timer = window.setInterval(() => {
+  1434→      if (!connRef.current?.open) return;
+  1435→      const now = performance.now();
+  1436→      const changed = !sameInput(localInputRef.current, lastSentInputRef.current);
+  1437→      if (!changed && now - lastInputSentAtRef.current < 50) return;
+  1438→      const msg: NetInputMessage = { type: "input", input: localInputRef.current };
+  1439→      connRef.current.send(msg);
+  1440→      lastSentInputRef.current = { ...localInputRef.current };
+  1441→      lastInputSentAtRef.current = now;
+  1442→    }, 16);
+  1443→    return () => window.clearInterval(timer);
+  1444→  }, [role]);
+  1445→
+  1446→  useEffect(() => {
+  1447→    const trimmed = nickname.trim().slice(0, 14);
+  1448→
+  1449→    if (role === "host") {
+  1450→      const nextName = trimmed || "主机";
+  1451→      setGame((prev) => {
+  1452→        const hasHost = prev.players.some((p) => p.id === 1);
+  1453→        if (!hasHost) return prev;
+  1454→        const host = prev.players.find((p) => p.id === 1);
+  1455→        if (!host || host.name === nextName) return prev;
+  1456→        const next = {
+  1457→          ...prev,
+  1458→          players: prev.players.map((p) => (p.id === 1 ? { ...p, name: nextName } : p)),
+  1459→        };
+  1460→        gameRef.current = next;
+  1461→        return next;
+  1462→      });
+  1463→      return;
+  1464→    }
+  1465→
+  1466→    if (role !== "guest" || !connRef.current?.open) return;
+  1467→    const rename = trimmed || "玩家";
+  1468→    if (lastSentNicknameRef.current === rename) return;
+  1469→    lastSentNicknameRef.current = rename;
+  1470→    const msg: NetRenameMessage = { type: "rename", nickname: rename };
+  1471→    connRef.current.send(msg);
+  1472→  }, [nickname, role]);
+  1473→
+  1474→  useEffect(() => {
+  1475→    if (role === "menu") {
+  1476→      setRenderFrame((prev) => ({ ...prev, viewX: 0 }));
+  1477→      lastRespawnTickRef.current = 0;
+  1478→      lastServerSampleRef.current.clear();
+  1479→      lastGroundYRef.current.clear();
+  1480→    }
+  1481→  }, [role]);
+  1482→
+  1483→  useEffect(() => {
+  1484→    if (role === "menu") return;
+  1485→    const me = game.players.find((p) => p.id === myPlayerId);
+  1486→    if (!me) return;
+  1487→    if (me.respawnTick === lastRespawnTickRef.current) return;
+  1488→    lastRespawnTickRef.current = me.respawnTick;
+  1489→    const map = mapFromState(game);
+  1490→    const respawnView = clampView(me.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
+  1491→    setRenderFrame((prev) => ({ ...prev, viewX: respawnView }));
+  1492→  }, [game.players, myPlayerId, role, game.mapId, game.customMapCode, cameraWidth]);
+  1493→
+  1494→  useEffect(() => {
+  1495→    if (role === "menu") {
+  1496→      setRenderFrame({ visualPlayers: toVisualPlayers(game.players), viewX: 0 });
+  1497→      return;
+  1498→    }
+  1499→
+  1500→    let raf = 0;
+  1501→    let prevNow = performance.now();
+  1502→    const tick = () => {
+  1503→      const targets = gameRef.current.players;
+  1504→      const map = mapFromState(gameRef.current);
+  1505→      const now = performance.now();
+  1506→      const dt = Math.min(0.033, (now - prevNow) / 1000);
+  1507→      prevNow = now;
+  1508→      setRenderFrame((prev) => {
+  1509→        if (role === "host") {
+  1510→          const me = targets.find((p) => p.id === myPlayerId) ?? targets[0];
+  1511→          let nextView = prev.viewX;
+  1512→          if (me) {
+  1513→            const targetView = clampView(me.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
+  1514→            nextView = stepCameraWithSpeed(prev.viewX, targetView, dt, 2400);
+  1515→          }
+  1516→          return { visualPlayers: toVisualPlayers(targets), viewX: nextView };
+  1517→        }
+  1518→
+  1519→        const prevMap = new Map(prev.visualPlayers.map((p) => [p.id, p]));
+  1520→        const meServer = targets.find((p) => p.id === myPlayerId) ?? targets[0];
+  1521→        const localInContact = !!meServer && targets.some((p) => p.id !== meServer.id && isNearBodyContact(p, meServer));
+  1522→        let meVisualX: number | undefined;
+  1523→        const nextVisual = targets.map((target) => {
+  1524→          const cur = prevMap.get(target.id);
+  1525→          const isLocal = target.id === myPlayerId;
+  1526→          const prevServer = lastServerSampleRef.current.get(target.id);
+  1527→          if (target.onGround) {
+  1528→            lastGroundYRef.current.set(target.id, target.y);
+  1529→          }
+  1530→          const leadX = role === "guest" && isLocal ? (localInContact ? 0 : 0.02) : 0;
+  1531→          const tx = clampPlayerXToMap(target.x + target.vx * leadX, map);
+  1532→          // Keep a tiny airborne Y lead so local motion stays smooth, but still snap cleanly on landing.
+  1533→          const leadY = role === "guest" && isLocal && !target.onGround ? Math.max(-10, Math.min(10, target.vy * 0.012)) : 0;
+  1534→          const ty = target.y + leadY;
+  1535→          if (!cur) {
+  1536→            if (isLocal) meVisualX = tx;
+  1537→            return { id: target.id, x: tx, y: ty };
+  1538→          }
+  1539→          const closeToLocal = role === "guest" && !isLocal && !!meServer && isNearBodyContact(target, meServer);
+  1540→          const contactBoost = role === "guest" && (closeToLocal || (isLocal && localInContact));
+  1541→          // Contact moments use higher lerp, not hard snapping, to avoid magnetic pull artifacts.
+  1542→          const lerpX = 1 - Math.exp(-((isLocal ? 22 : closeToLocal ? 20 : 13) + (contactBoost ? 11 : 0)) * dt);
+  1543→          const lerpY = 1 - Math.exp(-((isLocal ? (target.onGround ? 22 : 16) : 12) + (contactBoost ? 8 : 0)) * dt);
+  1544→          const nx = cur.x + (tx - cur.x) * lerpX;
+  1545→          const ny = cur.y + (ty - cur.y) * lerpY;
+  1546→          const finalX = clampPlayerXToMap(Math.abs(tx - nx) < 0.15 ? tx : nx, map);
+  1547→          let finalY = Math.abs(ty - ny) < 0.15 ? ty : ny;
+  1548→          if (isLocal) {
+  1549→            const justJumped = !!prevServer && prevServer.vy > -30 && target.vy < -140;
+  1550→            const justLanded = !!prevServer && !prevServer.onGround && target.onGround;
+  1551→            if (target.onGround) {
+  1552→              // Strong ground settling, but avoid hard snapping every frame which feels stiff.
+  1553→              const settleY = 1 - Math.exp(-34 * dt);
+  1554→              finalY = cur.y + (target.y - cur.y) * settleY;
+  1555→              if (Math.abs(finalY - target.y) < 0.7 || justLanded) {
+  1556→                finalY = target.y;
+  1557→              }
+  1558→            } else {
+  1559→              const airY = 1 - Math.exp(-18 * dt);
+  1560→              finalY = cur.y + (ty - cur.y) * airY;
+  1561→              if (justJumped) {
+  1562→                // Prevent the visual "not landed but already jumped" illusion on chained jumps.
+  1563→                const groundY = lastGroundYRef.current.get(target.id);
+  1564→                if (groundY !== undefined && cur.y < groundY - 2) {
+  1565→                  finalY = Math.max(finalY, groundY - 0.5);
+  1566→                }
+  1567→                finalY += (target.y - finalY) * 0.65;
+  1568→              }
+  1569→            }
+  1570→          }
+  1571→          if (isLocal) meVisualX = finalX;
+  1572→          return {
+  1573→            id: target.id,
+  1574→            x: finalX,
+  1575→            y: finalY,
+  1576→          };
+  1577→        });
+  1578→
+  1579→        const stabilizedVisual = nextVisual;
+  1580→
+  1581→        const meX = role === "guest" ? meVisualX ?? meServer?.x : meServer?.x;
+  1582→        let nextView = prev.viewX;
+  1583→        if (meX !== undefined) {
+  1584→          const targetView = clampView(meX + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
+  1585→          // Keep guest camera smooth to avoid hard snap when network updates jump (e.g. hook pull).
+  1586→          nextView = role === "guest" ? stepCameraWithSpeed(prev.viewX, targetView, dt, 1900) : stepCamera(prev.viewX, targetView, dt);
+  1587→        }
+  1588→
+  1589→        const serverSnapshot = new Map<number, { x: number; y: number; vx: number; vy: number; onGround: boolean }>();
+  1590→        for (const p of targets) {
+  1591→          serverSnapshot.set(p.id, { x: p.x, y: p.y, vx: p.vx, vy: p.vy, onGround: p.onGround });
+  1592→        }
+  1593→        lastServerSampleRef.current = serverSnapshot;
+  1594→
+  1595→        return { visualPlayers: stabilizedVisual, viewX: nextView };
+  1596→      });
+  1597→
+  1598→      raf = requestAnimationFrame(tick);
+  1599→    };
+  1600→
+  1601→    raf = requestAnimationFrame(tick);
+  1602→    return () => cancelAnimationFrame(raf);
+  1603→  }, [role, myPlayerId, game.mapId, game.customMapCode, cameraWidth]);
+  1604→
+  1605→  useEffect(() => {
+  1606→    return () => {
+  1607→      connRef.current?.close();
+  1608→      peerRef.current?.destroy();
+  1609→    };
+  1610→  }, []);
+  1611→
+  1612→  function closeOnline() {
+  1613→    if (role === "host" && roomId) {
+  1614→      removeLobbyEntry(roomId);
+  1615→    }
+  1616→    connRef.current?.close();
+  1617→    connRef.current = null;
+  1618→    for (const conn of hostConnsRef.current.values()) conn.close();
+  1619→    hostConnsRef.current.clear();
+  1620→    connToPlayerRef.current.clear();
+  1621→    peerRef.current?.destroy();
+  1622→    peerRef.current = null;
+  1623→    hostInputsRef.current = { 1: initialInput() };
+  1624→    nextPlayerIdRef.current = 2;
+  1625→    lastSentInputRef.current = initialInput();
+  1626→    lastInputSentAtRef.current = 0;
+  1627→  }
+  1628→
+  1629→  function handleHostDisconnect(conn: DataConnection) {
+  1630→    const pid = connToPlayerRef.current.get(conn.peer);
+  1631→    if (!pid) return;
+  1632→    connToPlayerRef.current.delete(conn.peer);
+  1633→    hostConnsRef.current.delete(pid);
+  1634→    delete hostInputsRef.current[pid];
+  1635→
+  1636→    const nextGame: GameState = {
+  1637→      ...gameRef.current,
+  1638→      players: gameRef.current.players.filter((p) => p.id !== pid),
+  1639→    };
+  1640→    gameRef.current = nextGame;
+  1641→    setGame(nextGame);
+  1642→    if (role === "host" && roomId) {
+  1643→      void publishRoomSnapshot(roomId);
+  1644→    }
+  1645→  }
+  1646→
+  1647→  function addGuestPlayer(conn: DataConnection, joinedName: string) {
+  1648→    if (gameRef.current.players.length >= MAX_PLAYERS) {
+  1649→      setStatus(`房间已满(${MAX_PLAYERS})`);
+  1650→      conn.close();
+  1651→      return;
+  1652→    }
+  1653→
+  1654→    const playerId = nextPlayerIdRef.current;
+  1655→    nextPlayerIdRef.current += 1;
+  1656→
+  1657→    connToPlayerRef.current.set(conn.peer, playerId);
+  1658→    hostConnsRef.current.set(playerId, conn);
+  1659→    hostInputsRef.current[playerId] = initialInput();
+  1660→
+  1661→    const name = joinedName.trim().slice(0, 14) || `玩家${playerId}`;
+  1662→    const arena = mapFromState(gameRef.current);
+  1663→    const nextGame: GameState = {
+  1664→      ...gameRef.current,
+  1665→      players: [...gameRef.current.players, makePlayer(playerId, name, gameRef.current.mapId, arena)],
+  1666→    };
+  1667→    gameRef.current = nextGame;
+  1668→    setGame(nextGame);
+  1669→
+  1670→    const startMsg: NetStartMessage = { type: "start", playerId };
+  1671→    conn.send(startMsg);
+  1672→    const stateMsg: NetStateMessage = { type: "state", state: nextGame };
+  1673→    conn.send(stateMsg);
+  1674→    setStatus(`${name} 已加入，当前 ${nextGame.players.length}/${MAX_PLAYERS}`);
+  1675→    if (roomId) {
+  1676→      void publishRoomSnapshot(roomId);
+  1677→    }
+  1678→  }
+  1679→
+  1680→  function createRoom() {
+  1681→    const hostName = nickname.trim().slice(0, 14) || "主机";
+  1682→    const pickedMap = getMapById(selectedMapId);
+  1683→    const trimmedCode = createMapCode.trim();
+  1684→    const customCode = trimmedCode ? (decodeMapCode(trimmedCode) ? trimmedCode : null) : null;
+  1685→    if (trimmedCode && !customCode) {
+  1686→      setStatus("地图码无效，请先修正再创建房间");
+  1687→      return;
+  1688→    }
+  1689→    closeOnline();
+  1690→    const id = `parkour-${Math.random().toString(36).slice(2, 7)}`;
+  1691→    setRoomId(id);
+  1692→    setStatus("正在创建房间...");
+  1693→
+  1694→    const fresh = makeHostGame(hostName, pickedMap.id, customCode);
+  1695→    gameRef.current = fresh;
+  1696→    setGame(fresh);
+  1697→    setRenderFrame({ visualPlayers: toVisualPlayers(fresh.players), viewX: 0 });
+  1698→    setMyPlayerId(1);
+  1699→    setRole("host");
+  1700→    void publishRoomSnapshot(id);
+  1701→
+  1702→    const peer = new Peer(id);
+  1703→    peerRef.current = peer;
+  1704→
+  1705→    peer.on("open", () => {
+  1706→      setStatus(`房间 ${id} 已创建，等待玩家加入`);
+  1707→    });
+  1708→
+  1709→    peer.on("connection", (conn) => {
+  1710→      conn.on("data", (raw) => {
+  1711→        const msg = raw as NetMessage;
+  1712→        if (msg.type === "join") {
+  1713→          addGuestPlayer(conn, msg.nickname);
+  1714→          return;
+  1715→        }
+  1716→
+  1717→        if (msg.type === "input") {
+  1718→          const pid = connToPlayerRef.current.get(conn.peer);
+  1719→          if (!pid) return;
+  1720→          hostInputsRef.current[pid] = msg.input;
+  1721→          return;
+  1722→        }
+  1723→
+  1724→        if (msg.type === "rename") {
+  1725→          const pid = connToPlayerRef.current.get(conn.peer);
+  1726→          if (!pid) return;
+  1727→          const safeName = msg.nickname.trim().slice(0, 14) || `玩家${pid}`;
+  1728→          const nextGame: GameState = {
+  1729→            ...gameRef.current,
+  1730→            players: gameRef.current.players.map((p) => (p.id === pid ? { ...p, name: safeName } : p)),
+  1731→          };
+  1732→          gameRef.current = nextGame;
+  1733→          setGame(nextGame);
+  1734→        }
+  1735→      });
+  1736→
+  1737→      conn.on("close", () => handleHostDisconnect(conn));
+  1738→    });
+  1739→
+  1740→    peer.on("error", (err) => {
+  1741→      setStatus(`创建失败: ${err.message}`);
+  1742→      setRole("menu");
+  1743→      closeOnline();
+  1744→    });
+  1745→  }
+  1746→
+  1747→  function joinRoom(targetRoomId?: string) {
+  1748→    const joinName = nickname.trim().slice(0, 14) || "玩家";
+  1749→    const roomTarget = (targetRoomId ?? roomId).trim();
+  1750→    if (!roomTarget) {
+  1751→      setStatus("请输入房间号");
+  1752→      return;
+  1753→    }
+  1754→
+  1755→    setRoomId(roomTarget);
+  1756→
+  1757→    closeOnline();
+  1758→    setStatus("正在加入房间...");
+  1759→
+  1760→    const peer = new Peer();
+  1761→    peerRef.current = peer;
+  1762→
+  1763→    peer.on("open", () => {
+  1764→      const conn = peer.connect(roomTarget);
+  1765→      connRef.current = conn;
+  1766→
+  1767→      conn.on("open", () => {
+  1768→        setRole("guest");
+  1769→        setStatus("已连接，等待主机分配角色");
+  1770→        const joinMsg: NetJoinMessage = { type: "join", nickname: joinName };
+  1771→        conn.send(joinMsg);
+  1772→      });
+  1773→
+  1774→      conn.on("data", (raw) => {
+  1775→        const msg = raw as NetMessage;
+  1776→        if (msg.type === "start") {
+  1777→          setMyPlayerId(msg.playerId);
+  1778→          setStatus(`已加入，编号 P${msg.playerId}`);
+  1779→        }
+  1780→        if (msg.type === "state") {
+  1781→          applyIncomingGuestState(msg.state);
+  1782→        }
+  1783→        if (msg.type === "reset") {
+  1784→          const refreshed = makeHostGame(nickname.trim().slice(0, 14) || "玩家", MAPS[0].id, null);
+  1785→          gameRef.current = refreshed;
+  1786→          setGame(refreshed);
+  1787→        }
+  1788→      });
+  1789→
+  1790→      conn.on("close", () => {
+  1791→        setStatus("连接断开，已返回菜单");
+  1792→        setRole("menu");
+  1793→      });
+  1794→    });
+  1795→
+  1796→    peer.on("error", (err) => {
+  1797→      setStatus(`加入失败: ${err.message}`);
+  1798→      setRole("menu");
+  1799→      closeOnline();
+  1800→    });
+  1801→  }
+  1802→
+  1803→  function backToMenu() {
+  1804→    closeOnline();
+  1805→    setRole("menu");
+  1806→    setStatus("输入昵称后创建或加入房间");
+  1807→    setRenderFrame((prev) => ({ ...prev, viewX: 0 }));
+  1808→    void refreshRooms(true);
+  1809→  }
+  1810→
+  1811→  function startMatchWithMap(mapId: string) {
+  1812→    if (role !== "host") return;
+  1813→    const chosenMap = getMapById(mapId);
+  1814→    const refreshedPlayers = gameRef.current.players.map((p) => {
+  1815→      const fresh = makePlayer(p.id, p.name, chosenMap.id, chosenMap);
+  1816→      return fresh;
+  1817→    });
+  1818→    const nextGame: GameState = {
+  1819→      mapId: chosenMap.id,
+  1820→      customMapCode: null,
+  1821→      matchEnded: false,
+  1822→      winnerId: null,
+  1823→      players: refreshedPlayers,
+  1824→    };
+  1825→    gameRef.current = nextGame;
+  1826→    setGame(nextGame);
+  1827→    setRenderFrame({ visualPlayers: toVisualPlayers(nextGame.players), viewX: 0 });
+  1828→    setStatus(`地图已切换: ${chosenMap.name}`);
+  1829→  }
+  1830→
+  1831→  const activeGame = role === "menu" ? game : gameRef.current;
+  1832→  const myPlayer = useMemo(() => activeGame.players.find((p) => p.id === myPlayerId) ?? null, [activeGame.players, myPlayerId]);
+  1833→  const currentMap = useMemo(() => mapFromState(activeGame), [activeGame]);
+  1834→  const visualPlayers = renderFrame.visualPlayers;
+  1835→  const viewX = renderFrame.viewX;
+  1836→  const visualById = useMemo(() => new Map(visualPlayers.map((p) => [p.id, p])), [visualPlayers]);
+  1837→  const localSelf = activeGame.players.find((p) => p.id === myPlayerId) ?? null;
+  1838→  const worldPlayers = useMemo(
+  1839→    () => activeGame.players.filter((p) => p.id !== myPlayerId),
+  1840→    [activeGame.players, myPlayerId],
+  1841→  );
+  1842→  const winner = useMemo(
+  1843→    () => activeGame.players.find((p) => p.id === activeGame.winnerId) ?? null,
+  1844→    [activeGame.players, activeGame.winnerId],
+  1845→  );
+  1846→  const leaderboard = useMemo(
+  1847→    () => activeGame.players.slice().sort((a, b) => (b.score !== a.score ? b.score - a.score : a.id - b.id)),
+  1848→    [activeGame.players],
+  1849→  );
+  1850→  const editorTileEntries = useMemo(
+  1851→    () =>
+  1852→      Object.entries(editorTiles).map(([key, id]) => {
+  1853→        const [sx, sy] = key.split(",");
+  1854→        return { gx: Number(sx), gy: Number(sy), id };
+  1855→      }),
+  1856→    [editorTiles],
+  1857→  );
+  1858→
+  1859→  function exportEditorCode() {
+  1860→    const payload: MapCodePayload = {
+  1861→      v: 1,
+  1862→      name: editorMapName.trim() || "我的地图",
+  1863→      tiles: editorTileEntries.map((cell) => [cell.gx, cell.gy, cell.id] as TileEntry),
+  1864→    };
+  1865→    const code = encodeMapCode(payload);
+  1866→    setEditorCodeInput(code);
+  1867→    setCreateMapCode(code);
+  1868→    setStatus("地图码已导出并填入创建房间输入框");
+  1869→  }
+  1870→
+  1871→  function importEditorCode() {
+  1872→    const parsed = decodeMapCode(editorCodeInput);
+  1873→    if (!parsed) {
+  1874→      setStatus("地图码无效，导入失败");
+  1875→      return;
+  1876→    }
+  1877→    const nextTiles: Record<string, TileId> = {};
+  1878→    for (const [gx, gy, id] of parsed.tiles) {
+  1879→      nextTiles[`${gx},${gy}`] = id;
+  1880→    }
+  1881→    setEditorTiles(nextTiles);
+  1882→    setEditorMapName(parsed.name?.trim() || "我的地图");
+  1883→    setCreateMapCode(editorCodeInput.trim());
+  1884→    setStatus("地图码导入成功");
+  1885→  }
+  1886→
+  1887→  function paintEditorCell(ev: MouseEvent<HTMLDivElement>) {
+  1888→    const rect = editorViewportRef.current?.getBoundingClientRect();
+  1889→    if (!rect) return;
+  1890→    const worldX = editorPan.x + (ev.clientX - rect.left);
+  1891→    const worldY = editorPan.y + (ev.clientY - rect.top);
+  1892→    const gx = Math.floor(worldX / GRID_SIZE);
+  1893→    const gy = Math.floor(worldY / GRID_SIZE);
+  1894→    const key = `${gx},${gy}`;
+  1895→    setEditorTiles((prev) => {
+  1896→      const next = { ...prev };
+  1897→      if (editorSelectedBlock === null) {
+  1898→        delete next[key];
+  1899→      } else {
+  1900→        next[key] = editorSelectedBlock;
+  1901→      }
+  1902→      return next;
+  1903→    });
+  1904→  }
+  1905→
+  1906→  function renderEditorTile(tile: TileId) {
+  1907→    if (tile === 1) {
+  1908→      return <div className="h-full w-full bg-emerald-500/15"><div className="mx-auto mt-2 h-7 w-1.5 bg-emerald-400" /><div className="mx-auto mt-0.5 h-3 w-5 bg-emerald-300" /></div>;
+  1909→    }
+  1910→    if (tile === 2) return <div className="h-full w-full bg-black" />;
+  1911→    if (tile === 3) return <div className="h-1/2 w-full bg-black" />;
+  1912→    if (tile === 4) return <div className="mt-1/2 h-1/2 w-full bg-black" />;
+  1913→    if (tile === 5) return <div className="h-full w-1/2 bg-black" />;
+  1914→    if (tile === 6) return <div className="ml-1/2 h-full w-1/2 bg-black" />;
+  1915→    if (tile === 7) return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(0% 100%,100% 100%,50% 0%)" }} />;
+  1916→    if (tile === 8) return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(0% 0%,100% 0%,50% 100%)" }} />;
+  1917→    if (tile === 9) return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(0% 0%,0% 100%,100% 50%)" }} />;
+  1918→    return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(100% 0%,100% 100%,0% 50%)" }} />;
+  1919→  }
+  1920→
+  1921→  function renderPlayerBody(pl: PlayerState, px: number, py: number) {
+  1922→    // Keep the avatar shape and effects consistent for world-space and screen-space rendering.
+  1923→    const pupilShift = pl.face > 0 ? 3 : -3;
+  1924→    const facingMarkerLeft = pl.face > 0 ? PLAYER_W - 5 : 1;
+  1925→    return (
+  1926→      <>
+  1927→        <div className="absolute rounded-sm" style={{ left: px, top: py, width: PLAYER_W, height: PLAYER_H, background: playerColor(pl.id) }}>
+  1928→          <div className="absolute h-4 w-1.5 rounded bg-zinc-950/85" style={{ left: facingMarkerLeft, top: 16 }} />
+  1929→          <div className="absolute h-[8px] w-[10px] rounded-full bg-zinc-100" style={{ left: 6, top: 11 }} />
+  1930→          <div className="absolute h-[8px] w-[10px] rounded-full bg-zinc-100" style={{ left: 18, top: 11 }} />
+  1931→          <div className="absolute h-[4px] w-[4px] rounded-full bg-zinc-900" style={{ left: 9 + pupilShift, top: 13 }} />
+  1932→          <div className="absolute h-[4px] w-[4px] rounded-full bg-zinc-900" style={{ left: 21 + pupilShift, top: 13 }} />
+  1933→        </div>
+  1934→        <div
+  1935→          className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap text-xs font-semibold text-white"
+  1936→          style={{ left: px + PLAYER_W / 2, top: py - 20 }}
+  1937→        >
+  1938→          {pl.name}
+  1939→        </div>
+  1940→        {pl.punchFx > 0 && (
+  1941→          <div className="absolute h-3 bg-rose-400" style={{ width: 48, left: px + (pl.face > 0 ? PLAYER_W : -48), top: py + 18 }} />
+  1942→        )}
+  1943→        {pl.hookFx > 0 && (
+  1944→          <div
+  1945→            className="absolute h-[2px] bg-cyan-300"
+  1946→            style={{ width: 130, left: px + (pl.face > 0 ? PLAYER_W : -130), top: py + 25 }}
+  1947→          />
+  1948→        )}
+  1949→        {pl.stunLeft > 0 && (
+  1950→          <div className="absolute text-[10px] text-cyan-200" style={{ left: px - 2, top: py - 34 }}>
+  1951→            stunned
+  1952→          </div>
+  1953→        )}
+  1954→      </>
+  1955→    );
+  1956→  }
+  1957→
+  1958→  return (
+  1959→    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+  1960→      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 md:p-6">
+  1961→        <div className="flex items-center justify-between">
+  1962→          <h1 className="text-2xl font-bold tracking-tight">多人互坑乱斗</h1>
+  1963→          <button onClick={backToMenu} className="rounded bg-zinc-800 px-3 py-2 text-sm hover:bg-zinc-700">
+  1964→            返回菜单
+  1965→          </button>
+  1966→        </div>
+  1967→
+  1968→        <div className="text-sm text-zinc-300">{status}</div>
+  1969→
+  1970→        {role === "menu" ? (
+  1971→          <div className="flex flex-wrap items-center gap-3">
+  1972→            <input
+  1973→              value={nickname}
+  1974→              onChange={(e) => setNickname(e.target.value)}
+  1975→              placeholder="输入昵称"
+  1976→              className="rounded bg-zinc-900 px-3 py-2 outline-none ring-1 ring-zinc-700 focus:ring-zinc-500"
+  1977→            />
+  1978→            <div className="min-w-[320px] rounded bg-zinc-900 px-3 py-2 text-zinc-400 ring-1 ring-zinc-800">大厅自动同步已开启</div>
+  1979→            <select
+  1980→              value={selectedMapId}
+  1981→              onChange={(e) => setSelectedMapId(e.target.value)}
+  1982→              className="rounded bg-zinc-900 px-3 py-2 outline-none ring-1 ring-zinc-700 focus:ring-zinc-500"
+  1983→            >
+  1984→              {MAPS.map((m) => (
+  1985→                <option key={m.id} value={m.id}>
+  1986→                  {m.name}
+  1987→                </option>
+  1988→              ))}
+  1989→            </select>
+  1990→            <button onClick={createRoom} className="rounded bg-emerald-500 px-4 py-2 font-semibold text-white hover:bg-emerald-400">
+  1991→              创建多人房间
+  1992→            </button>
+  1993→            <button
+  1994→              onClick={() => setEditorOpen((v) => !v)}
+  1995→              className="rounded bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400"
+  1996→            >
+  1997→              {editorOpen ? "关闭地图编辑" : "打开地图编辑"}
+  1998→            </button>
+  1999→            <input
+  2000→              value={roomId}
+
+[showing lines 1-2000 of 2233; use offset=2001 with limit to continue reading]
