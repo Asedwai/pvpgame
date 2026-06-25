@@ -110,3 +110,20 @@ Stage Summary:
 - 冲刺特效：紫色（bg-purple-500）短粗条（h-2.5=10px 高 × 36px 宽），位于玩家身后。
 - 复活重置：respawnPlayer 重置 punchCd/hookCd/dashCd/dashLeft/dashFx 全部为 0。
 - 验证状态：lint 干净，dev server 正常，Agent Browser 确认紫色拖尾+复活冷却重置生效、无错误。
+
+---
+Task ID: 5
+Agent: Z.ai Code (main)
+Task: 冲刺撞到别人也要算人头（更新其击杀窗口）。
+
+Work Log:
+- 审查 `resolveDashCollisions`（src/app/page.tsx:901-922）：确认冲刺撞人已设置 `other.lastHitBy = dasher.id` + `other.lastHitLeft = KILL_CREDIT_TIME(4s)`（第917-918行）。
+- 审查死亡判定链路：`updatePlayerPhysics` 第811-814行死亡时读 `player.lastHitLeft > 0 ? player.lastHitBy : null` 返回 killerId；`simulate` 第1080-1085行将 killerId 计入 killsByPlayer 加分。
+- 审查时序：`resolveDashCollisions` 在 `updatePlayerPhysics` 之后、`processCombat` 之前执行；被撞者击杀窗口跨帧有效（lastHitLeft=4s），下一帧物理步死亡判定能正确读取冲刺者 id。
+- 审查覆盖：`lastHitBy` 仅在初始化/复活重置/超时清零/拳/钩/冲刺撞人处修改，`resolvePlayerCollisions` 不动它，无覆盖风险。
+- git 历史确认：该逻辑自 Task 2（commit b386d6d，冲刺技能首次实现）就已加入，当前工作区=最新提交，逻辑完整。
+- 结论：该功能已在当前代码中正确实现，无需修改。冲刺撞人→被撞者4秒内死亡（坠崖/尖刺）→冲刺者加分，链路完整。
+
+Stage Summary:
+- 冲刺撞人击杀窗口逻辑已存在且正确：`resolveDashCollisions` 设置 `other.lastHitBy=dasher.id` + `lastHitLeft=4s`，被撞者4秒内死亡计入冲刺者击杀。
+- 无代码改动；本次为代码审查确认。lint 通过，dev server 正常。
