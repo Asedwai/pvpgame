@@ -162,3 +162,21 @@ Stage Summary:
 - 拖尾：深紫（bg-purple-800），短粗（h-5=20px 高 × 28px 宽）。
 - 眩晕：3 个黄点（bg-yellow-300）排三角、整体 0.9s 匀速旋转，绕玩家头顶转圈。
 - CSS 动画定义在 globals.css（stun-spin / .stun-stars）。
+
+---
+Task ID: 8
+Agent: Z.ai Code (main)
+Task: 1) 黄点转圈改为符合透视（前后景深，正面大亮/背面小暗）；2) 紫色拖尾再加粗。不测试。
+
+Work Log:
+- 修改 `src/app/globals.css` + `src/app/page.tsx`：
+  1. **透视转圈**：弃用整体旋转（平面转盘感）。改为每个点独立 `@keyframes stun-orbit` 动画：点沿水平方向左右往返（left 4px↔22px，模拟椭圆轨道水平投影），同时 scale 1→0.65→0.4→0.65→1、opacity 1→0.55→0.25→0.55→1、z-index 2↔0 随位置变化（正面=最大最亮置顶，背面=最小最暗置底），模拟绕头前后景深。3 个点用 animation-delay 0/-0.3s/-0.6s 错相位 120°，均匀分布在轨道上。
+  2. **拖尾加粗**：h-5(20px) → h-7(28px)，top 微调 16→12 保持居中。
+  3. CSS 类名 `.stun-stars`(整体旋转) → `.stun-star`(每点独立轨道)。
+- `bun run lint` → 0 error / 0 warning。
+- 按要求未做测试。
+
+Stage Summary:
+- 眩晕透视：3 黄点沿椭圆轨道绕头，正面（θ=0）scale=1/opacity=1/z-index=2 最大最亮置顶，背面（θ=180°）scale=0.4/opacity=0.25/z-index=0 最小最暗置底，0.9s 一圈，相位差 120°。
+- 拖尾：深紫（bg-purple-800），h-7=28px 高 × 28px 宽（更粗）。
+- 动画定义在 globals.css（stun-orbit / .stun-star）。

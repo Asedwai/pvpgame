@@ -2080,18 +2080,18 @@ export default function Home() {
         )}
         {pl.dashFx > 0 && (
           <div
-            className="pointer-events-none absolute h-5 rounded-full bg-purple-800"
-            style={{ width: 28, left: px + (pl.face > 0 ? -28 : PLAYER_W), top: py + 16 }}
+            className="pointer-events-none absolute h-7 rounded-full bg-purple-800"
+            style={{ width: 28, left: px + (pl.face > 0 ? -28 : PLAYER_W), top: py + 12 }}
           />
         )}
         {pl.stunLeft > 0 && (
           <div
-            className="stun-stars pointer-events-none absolute"
-            style={{ left: px + PLAYER_W / 2 - 13, top: py - 32, width: 26, height: 26 }}
+            className="pointer-events-none absolute"
+            style={{ left: px + PLAYER_W / 2 - 13, top: py - 32, width: 26, height: 8 }}
           >
-            <div className="absolute h-1.5 w-1.5 rounded-full bg-yellow-300" style={{ left: 11, top: 0 }} />
-            <div className="absolute h-1.5 w-1.5 rounded-full bg-yellow-300" style={{ left: 0, top: 17 }} />
-            <div className="absolute h-1.5 w-1.5 rounded-full bg-yellow-300" style={{ left: 22, top: 17 }} />
+            <div className="stun-star absolute h-2 w-2 rounded-full bg-yellow-300" style={{ top: 0, animationDelay: "0s" }} />
+            <div className="stun-star absolute h-2 w-2 rounded-full bg-yellow-300" style={{ top: 0, animationDelay: "-0.3s" }} />
+            <div className="stun-star absolute h-2 w-2 rounded-full bg-yellow-300" style={{ top: 0, animationDelay: "-0.6s" }} />
           </div>
         )}
       </>

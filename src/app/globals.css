@@ -121,15 +121,42 @@
   }
 }
 
-/* Stun indicator: yellow dots orbiting the player's head. */
-@keyframes stun-spin {
-  from {
-    transform: rotate(0deg);
+/* Stun indicator: yellow dots orbiting the player's head.
+   Each dot travels an elliptical path; scale + opacity peak at the front
+   (θ=0) and dip at the back (θ=180°) to fake depth, so the ring reads as
+   circling *around* the head rather than spinning flat in front of it. */
+@keyframes stun-orbit {
+  0% {
+    left: 13px;
+    transform: scale(1);
+    opacity: 1;
+    z-index: 2;
   }
-  to {
-    transform: rotate(360deg);
+  25% {
+    left: 22px;
+    transform: scale(0.65);
+    opacity: 0.55;
+    z-index: 0;
+  }
+  50% {
+    left: 13px;
+    transform: scale(0.4);
+    opacity: 0.25;
+    z-index: 0;
+  }
+  75% {
+    left: 4px;
+    transform: scale(0.65);
+    opacity: 0.55;
+    z-index: 0;
+  }
+  100% {
+    left: 13px;
+    transform: scale(1);
+    opacity: 1;
+    z-index: 2;
   }
 }
-.stun-stars {
-  animation: stun-spin 0.9s linear infinite;
+.stun-star {
+  animation: stun-orbit 0.9s linear infinite;
 }
