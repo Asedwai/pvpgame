@@ -144,3 +144,21 @@ Stage Summary:
 - 被撞速度公式：v_hit = d.vx × 0.6（d.vx 为突刺者撞击瞬间水平速度，含朝向方向），vy = -150px/s。
 - 拖尾：深紫色（bg-purple-800）加宽（h-3.5=14px 高 × 52px 宽）。
 - 清理：移除未使用的 DASH_HIT_PUSH_Y 常量与 impactSpeed 变量。
+
+---
+Task ID: 7
+Agent: Z.ai Code (main)
+Task: 1) 紫色拖尾改短、纵向改宽；2) stunned 文字改为星星（黄点）转圈。不测试。
+
+Work Log:
+- 修改 `src/app/page.tsx` 两处 + `src/app/globals.css` 一处：
+  1. **拖尾**：`h-3.5(14px) × w-52(52px)` → `h-5(20px) × w-28(28px)`，纵向更高、长度更短；top 微调 20→16。
+  2. **stun 效果**：删除 "stunned" 文字；改为 26×26 旋转容器内 3 个黄点（bg-yellow-300，6px 直径）排成三角（顶部居中 + 左下 + 右下），容器加 `.stun-stars` 类整体旋转。
+  3. **CSS**：globals.css 新增 `@keyframes stun-spin` (0→360deg) 与 `.stun-stars { animation: stun-spin 0.9s linear infinite }`，实现黄点绕玩家头顶转圈。
+- `bun run lint` → 0 error / 0 warning。
+- 按要求未做测试。
+
+Stage Summary:
+- 拖尾：深紫（bg-purple-800），短粗（h-5=20px 高 × 28px 宽）。
+- 眩晕：3 个黄点（bg-yellow-300）排三角、整体 0.9s 匀速旋转，绕玩家头顶转圈。
+- CSS 动画定义在 globals.css（stun-spin / .stun-stars）。

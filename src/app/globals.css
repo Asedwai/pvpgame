@@ -120,3 +120,16 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Stun indicator: yellow dots orbiting the player's head. */
+@keyframes stun-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.stun-stars {
+  animation: stun-spin 0.9s linear infinite;
+}

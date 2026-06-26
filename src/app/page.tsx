@@ -2080,13 +2080,18 @@ export default function Home() {
         )}
         {pl.dashFx > 0 && (
           <div
-            className="pointer-events-none absolute h-3.5 rounded-full bg-purple-800"
-            style={{ width: 52, left: px + (pl.face > 0 ? -52 : PLAYER_W), top: py + 20 }}
+            className="pointer-events-none absolute h-5 rounded-full bg-purple-800"
+            style={{ width: 28, left: px + (pl.face > 0 ? -28 : PLAYER_W), top: py + 16 }}
           />
         )}
         {pl.stunLeft > 0 && (
-          <div className="absolute text-[10px] text-cyan-200" style={{ left: px - 2, top: py - 34 }}>
-            stunned
+          <div
+            className="stun-stars pointer-events-none absolute"
+            style={{ left: px + PLAYER_W / 2 - 13, top: py - 32, width: 26, height: 26 }}
+          >
+            <div className="absolute h-1.5 w-1.5 rounded-full bg-yellow-300" style={{ left: 11, top: 0 }} />
+            <div className="absolute h-1.5 w-1.5 rounded-full bg-yellow-300" style={{ left: 0, top: 17 }} />
+            <div className="absolute h-1.5 w-1.5 rounded-full bg-yellow-300" style={{ left: 22, top: 17 }} />
           </div>
         )}
       </>
