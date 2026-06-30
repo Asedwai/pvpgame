@@ -180,3 +180,32 @@ Stage Summary:
 - 眩晕透视：3 黄点沿椭圆轨道绕头，正面（θ=0）scale=1/opacity=1/z-index=2 最大最亮置顶，背面（θ=180°）scale=0.4/opacity=0.25/z-index=0 最小最暗置底，0.9s 一圈，相位差 120°。
 - 拖尾：深紫（bg-purple-800），h-7=28px 高 × 28px 宽（更粗）。
 - 动画定义在 globals.css（stun-orbit / .stun-star）。
+
+---
+Task ID: 10
+Agent: Z.ai Code (main)
+Task: 修复 BUG：按 K 后极短间隔内按 J，J 失效（press-queue 修复未生效，需重新应用）。
+
+Work Log:
+- 排查发现：上一轮 Task 9 的 press-queue 修复代码全部丢失（page.tsx 回退到修复前状态，`processCombat` 仍用 `input.X && !actor.XHeld`，无 `localPressesRef`/`hostPressesRef`/`SkillPress`/`buildPressesByPlayer`）。可能因依赖重装或文件保存异常导致。
+- Agent Browser 复现确认 BUG 仍在：K down + J down/up 同步 → punch cd=0.0（丢失），hook cd=1.2（触发）。
+- 重新完整应用 press-queue 修复（src/app/page.tsx）：
+  - 类型：`type SkillPress = "punch" | "hook" | "dash"`；`NetInputMessage` 加 `presses?: SkillPress[]`。
+  - refs：`localPressesRef`/`hostPressesRef`。
+  - 键盘 handler：技能 keydown 时 push 到 `localPressesRef`。
+  - `buildPressesByPlayer()`：数组转 Set<SkillPress>。
+  - `simulate`/`processCombat` 签名加 `pressesByPlayer`/`pressed`；`processCombat` 用 `pressed.has("punch")` 替代 `input.punch && !actor.punchHeld`。
+  - 主机 tick：`localPressesRef` 并入 `hostPressesRef[1]`，首步消费后清空。
+  - guest 发送：有 presses 时立即发送并清空；主机接收并入 `hostPressesRef[pid]`。
+  - `closeOnline`/`handleHostDisconnect` 清理 presses。
+- `npx eslint src/app/page.tsx` → 0 error（use-mobile.ts 的 set-state-in-effect 警告是 shadcn 既有 hook，与本次无关）。
+- Agent Browser 验证（修复后）：
+  - K down + J down/up 同步：punch 0.5s + hook 1.1s → **两个都触发** ✓（修复前 punch=0.0 丢失）
+  - J down + K down/up 同步：punch 0.5s + hook 1.1s → 两个都触发 ✓
+  - 持续按 J 400ms：cd 0.7s→0.2s 单调衰减，无重复触发 ✓
+  - 0 console error/warning。
+
+Stage Summary:
+- 重新应用 press-queue 修复：技能键 keydown 入队，主机首步消费，`processCombat` 用 `pressed.has(X)` 做边沿检测，host/guest 双向支持。
+- 快速连按两个技能（含其中一个在同 tick 内按下+释放）全部正常触发，长按不重复。
+- 验证：lint 干净（page.tsx），Agent Browser 确认修复生效，无错误。

@@ -17,6 +17,8 @@ type InputState = {
   dash: boolean;
 };
 
+type SkillPress = "punch" | "hook" | "dash";
+
 type PlayerState = {
   id: number;
   name: string;
@@ -62,6 +64,7 @@ type GameState = {
 type NetInputMessage = {
   type: "input";
   input: InputState;
+  presses?: SkillPress[];
 };
 
 type NetStateMessage = {
@@ -837,10 +840,13 @@ function pickTarget(actor: PlayerState, players: PlayerState[], range: number, v
   return chosen;
 }
 
-function processCombat(actor: PlayerState, players: PlayerState[], input: InputState) {
-  const wantsPunch = input.punch && !actor.punchHeld;
-  const wantsHook = input.hook && !actor.hookHeld;
-  const wantsDash = input.dash && !actor.dashHeld;
+function processCombat(actor: PlayerState, players: PlayerState[], input: InputState, pressed: Set<SkillPress>) {
+  // Edge detection via a press queue (not input.X && !actor.XHeld): a skill key
+  // that was pressed AND released between two simulation steps still registers
+  // a press here, so quick taps are never lost.
+  const wantsPunch = pressed.has("punch");
+  const wantsHook = pressed.has("hook");
+  const wantsDash = pressed.has("dash");
   actor.punchHeld = input.punch;
   actor.hookHeld = input.hook;
   actor.dashHeld = input.dash;
@@ -1061,7 +1067,17 @@ function resolvePlayerCollisions(
   }
 }
 
-function simulate(state: GameState, inputs: Record<number, InputState>, dt: number): GameState {
+function buildPressesByPlayer(arrays: Record<number, SkillPress[]>): Record<number, Set<SkillPress>> {
+  const result: Record<number, Set<SkillPress>> = {};
+  for (const [pid, arr] of Object.entries(arrays)) {
+    if (arr && arr.length > 0) {
+      result[Number(pid)] = new Set(arr);
+    }
+  }
+  return result;
+}
+
+function simulate(state: GameState, inputs: Record<number, InputState>, dt: number, pressesByPlayer?: Record<number, Set<SkillPress>>): GameState {
   if (state.matchEnded) {
     return state;
   }
@@ -1088,7 +1104,7 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
   resolveDashCollisions(next.players);
 
   for (const pl of next.players) {
-    processCombat(pl, next.players, inputs[pl.id] ?? initialInput());
+    processCombat(pl, next.players, inputs[pl.id] ?? initialInput(), pressesByPlayer?.[pl.id] ?? new Set<SkillPress>());
   }
 
   resolvePlayerCollisions(next.players, map, prevPosById);
@@ -1206,7 +1222,11 @@ export default function Home() {
   const nextPlayerIdRef = useRef(2);
 
   const localInputRef = useRef<InputState>(initialInput());
+  // Skill key presses (punch/hook/dash) are queued here on keydown so a quick
+  // tap that is fully pressed+released between two simulation ticks is not lost.
+  const localPressesRef = useRef<SkillPress[]>([]);
   const hostInputsRef = useRef<Record<number, InputState>>({ 1: initialInput() });
+  const hostPressesRef = useRef<Record<number, SkillPress[]>>({});
   const gameRef = useRef<GameState>(game);
   const lastSentNicknameRef = useRef("");
   const lastSentInputRef = useRef<InputState>(initialInput());
@@ -1488,6 +1508,11 @@ export default function Home() {
       const key = inputMap[ev.code];
       if (!key) return;
       ev.preventDefault();
+      // Queue skill presses on keydown so a tap fully released before the next
+      // simulation tick still registers as an edge.
+      if (down && (key === "punch" || key === "hook" || key === "dash")) {
+        localPressesRef.current.push(key as SkillPress);
+      }
       localInputRef.current = { ...localInputRef.current, [key]: down };
     };
 
@@ -1522,11 +1547,19 @@ export default function Home() {
       accumulator += frame;
 
       hostInputsRef.current[1] = localInputRef.current;
+      // Drain queued local presses into the host's press buffer.
+      if (localPressesRef.current.length > 0) {
+        hostPressesRef.current[1] = [...(hostPressesRef.current[1] ?? []), ...localPressesRef.current];
+        localPressesRef.current = [];
+      }
 
       let steps = 0;
       let next = gameRef.current;
       while (accumulator >= NET_STEP && steps < 120) {
-        next = simulate(next, hostInputsRef.current, NET_STEP);
+        // Presses are consumed on the first step only (no repeat triggers).
+        const pressesForStep = steps === 0 ? buildPressesByPlayer(hostPressesRef.current) : undefined;
+        if (steps === 0) hostPressesRef.current = {};
+        next = simulate(next, hostInputsRef.current, NET_STEP, pressesForStep);
         accumulator -= NET_STEP;
         steps += 1;
       }
@@ -1563,8 +1596,14 @@ export default function Home() {
       if (!connRef.current?.open) return;
       const now = performance.now();
       const changed = !sameInput(localInputRef.current, lastSentInputRef.current);
-      if (!changed && now - lastInputSentAtRef.current < 50) return;
+      const queuedPresses = localPressesRef.current;
+      const hasPresses = queuedPresses.length > 0;
+      if (!changed && !hasPresses && now - lastInputSentAtRef.current < 50) return;
       const msg: NetInputMessage = { type: "input", input: localInputRef.current };
+      if (hasPresses) {
+        msg.presses = [...queuedPresses];
+        localPressesRef.current = [];
+      }
       connRef.current.send(msg);
       lastSentInputRef.current = { ...localInputRef.current };
       lastInputSentAtRef.current = now;
@@ -1748,6 +1787,8 @@ export default function Home() {
     peerRef.current?.destroy();
     peerRef.current = null;
     hostInputsRef.current = { 1: initialInput() };
+    hostPressesRef.current = {};
+    localPressesRef.current = [];
     nextPlayerIdRef.current = 2;
     lastSentInputRef.current = initialInput();
     lastInputSentAtRef.current = 0;
@@ -1759,6 +1800,7 @@ export default function Home() {
     connToPlayerRef.current.delete(conn.peer);
     hostConnsRef.current.delete(pid);
     delete hostInputsRef.current[pid];
+    delete hostPressesRef.current[pid];
 
     const nextGame: GameState = {
       ...gameRef.current,
@@ -1845,6 +1887,9 @@ export default function Home() {
           const pid = connToPlayerRef.current.get(conn.peer);
           if (!pid) return;
           hostInputsRef.current[pid] = msg.input;
+          if (msg.presses && msg.presses.length > 0) {
+            hostPressesRef.current[pid] = [...(hostPressesRef.current[pid] ?? []), ...msg.presses];
+          }
           return;
         }
 
