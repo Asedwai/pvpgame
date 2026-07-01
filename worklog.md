@@ -293,3 +293,26 @@ Stage Summary:
 - 平移方式：中键（滑轮）按下拖拽平移 + 滚轮滚动平移（双方式）。
 - 左键拖拽画平台不受影响；中键拖拽优先。
 - lint 干净，编译通过。
+
+---
+Task ID: 15
+Agent: Z.ai Code (main)
+Task: 弃用 v1 地图码；修复"加入失败: Could not connect to peer"。
+
+Work Log:
+- **弃用 v1 地图码**（src/app/page.tsx）：
+  - `createRoom` 验证改为仅 `decodeRectMapCode`（移除 `|| decodeMapCode` v1 回退）。
+  - `mapFromState` 移除 `buildArenaMapFromCode` v1 回退，仅用 `buildArenaMapFromRectCode`。
+  - `makeHostGame` 同样改为仅 v2。
+  - v1 编解码函数与 buildArenaMapFromCode 保留在文件中（未使用，不影响），EDITOR_BLOCKS 同理；未来可彻底删除。
+- **"加入失败: Could not connect to peer" 分析与改善**：
+  - 根因：peerjs 的 `peer.connect(roomTarget)` 找不到主机 peer（主机已离开/房间号错误/peerjs 服务器路由失败），属于网络/主机可用性问题，非地图码问题。
+  - 用户提供的地图码经检验是**复制粘贴损坏**（开头多了一段 `eyJ2IjoyLCJ`，真实码从第二个 `eyJ2Ijoy` 开始），有效部分可正常解码（v=2，name="空降神兵"，16 rects，11 spawns）。
+  - 改善：`joinRoom` 的 `peer.on("open")` 内新增 6 秒连接超时——若 `conn.open` 仍为 false，提示"房间 X 无响应（主机可能已离开）"并返回菜单，避免 guest 永久等待。`conn.on("open")` 和 `conn.on("close")` 清除超时。
+- `npx eslint src/app/page.tsx` → 0 error。
+
+Stage Summary:
+- v1 地图码已弃用：createRoom/mapFromState/makeHostGame 全部仅用 v2 (decodeRectMapCode/buildArenaMapFromRectCode)。
+- 加入失败改善：6 秒连接超时 + 友好提示，避免永久等待。
+- 用户地图码损坏为复制粘贴问题（双段拼接），有效部分可正常解码。
+- lint 干净。

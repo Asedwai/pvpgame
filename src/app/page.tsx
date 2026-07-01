@@ -534,9 +534,7 @@ function buildArenaMapFromRectCode(code: string): ArenaMap | null {
 
 function mapFromState(state: GameState): ArenaMap {
   if (!state.customMapCode) return getMapById(state.mapId);
-  return buildArenaMapFromRectCode(state.customMapCode)
-    ?? buildArenaMapFromCode(state.customMapCode)
-    ?? getMapById(state.mapId);
+  return buildArenaMapFromRectCode(state.customMapCode) ?? getMapById(state.mapId);
 }
 
 type LobbyMessage =
@@ -622,7 +620,7 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
 }
 
 function makeHostGame(hostName: string, mapId: string, customMapCode: string | null = null): GameState {
-  const arena = customMapCode ? buildArenaMapFromCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
+  const arena = customMapCode ? buildArenaMapFromRectCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
   return {
     mapId,
     customMapCode,
@@ -1973,7 +1971,7 @@ export default function Home() {
     const hostName = nickname.trim().slice(0, 14) || "主机";
     const pickedMap = getMapById(selectedMapId);
     const trimmedCode = createMapCode.trim();
-    const customCode = trimmedCode ? (decodeRectMapCode(trimmedCode) || decodeMapCode(trimmedCode) ? trimmedCode : null) : null;
+    const customCode = trimmedCode ? (decodeRectMapCode(trimmedCode) ? trimmedCode : null) : null;
     if (trimmedCode && !customCode) {
       setStatus("地图码无效，请先修正再创建房间");
       return;
@@ -2059,7 +2057,18 @@ export default function Home() {
       const conn = peer.connect(roomTarget);
       connRef.current = conn;
 
+      // If the host is unreachable, the connection never opens. Time out after
+      // a few seconds so the guest isn't left waiting forever.
+      const connectTimeout = window.setTimeout(() => {
+        if (!conn.open) {
+          setStatus(`加入失败: 房间 ${roomTarget} 无响应（主机可能已离开）`);
+          setRole("menu");
+          closeOnline();
+        }
+      }, 6000);
+
       conn.on("open", () => {
+        window.clearTimeout(connectTimeout);
         setRole("guest");
         setStatus("已连接，等待主机分配角色");
         const joinMsg: NetJoinMessage = { type: "join", nickname: joinName };
@@ -2083,6 +2092,7 @@ export default function Home() {
       });
 
       conn.on("close", () => {
+        window.clearTimeout(connectTimeout);
         setStatus("连接断开，已返回菜单");
         setRole("menu");
       });
