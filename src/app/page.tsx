@@ -274,88 +274,55 @@ const MAPS: ArenaMap[] = [
     ],
   },
   {
-    // 2× the width of wide_void (3200 → 6400), organized as three stacked
-    // layers: bottom (y=500), middle (y=370), top (y=240). Vertical gaps
-    // between adjacent platforms are kept ≤ ~95px (jump height ≈ 141px) so
-    // every layer is reachable by jumping. Stepping platforms bridge the
-    // layers. No side walls so players can be knocked off into the void.
+    // 2× the width of wide_void (3200 → 6400). Three clean horizontal layers:
+    // bottom (y=500), middle (y=380), top (y=260). Layer gap is 120px, well
+    // within the ~141px jump height, so players can jump directly between
+    // adjacent layers where platforms vertically overlap. No side walls.
     id: "triple_tower",
     name: "三层深渊",
     width: 6400,
     wallLeft: false,
     wallRight: false,
     spawns: [
-      { x: 420, y: 500 - PLAYER_H },
-      { x: 520, y: 500 - PLAYER_H },
-      { x: 1920, y: 500 - PLAYER_H },
-      { x: 2020, y: 500 - PLAYER_H },
-      { x: 3520, y: 500 - PLAYER_H },
-      { x: 3620, y: 500 - PLAYER_H },
-      { x: 4800, y: 370 - PLAYER_H },
-      { x: 4900, y: 370 - PLAYER_H },
-      { x: 5600, y: 240 - PLAYER_H },
-      { x: 5700, y: 240 - PLAYER_H },
+      { x: 360, y: 500 - PLAYER_H },
+      { x: 460, y: 500 - PLAYER_H },
+      { x: 1960, y: 500 - PLAYER_H },
+      { x: 2060, y: 500 - PLAYER_H },
+      { x: 3560, y: 500 - PLAYER_H },
+      { x: 3660, y: 500 - PLAYER_H },
+      { x: 5160, y: 380 - PLAYER_H },
+      { x: 5260, y: 380 - PLAYER_H },
+      { x: 5760, y: 260 - PLAYER_H },
+      { x: 5860, y: 260 - PLAYER_H },
     ],
     platforms: [
-      // --- Bottom layer (y=500): long bridges spanning the width with gaps ---
-      { x: 260, y: 500, w: 460, h: 20 },
-      { x: 860, y: 500, w: 520, h: 20 },
-      { x: 1520, y: 500, w: 480, h: 20 },
-      { x: 2140, y: 500, w: 480, h: 20 },
-      { x: 2760, y: 500, w: 460, h: 20 },
-      { x: 3360, y: 500, w: 520, h: 20 },
-      { x: 4020, y: 500, w: 480, h: 20 },
-      { x: 4640, y: 500, w: 480, h: 20 },
-      { x: 5260, y: 500, w: 460, h: 20 },
-      { x: 5860, y: 500, w: 460, h: 20 },
+      // Bottom layer (y=500): 5 long bridges with gaps
+      { x: 200, y: 500, w: 600, h: 20 },
+      { x: 1000, y: 500, w: 600, h: 20 },
+      { x: 1800, y: 500, w: 600, h: 20 },
+      { x: 2600, y: 500, w: 600, h: 20 },
+      { x: 3400, y: 500, w: 600, h: 20 },
+      { x: 4200, y: 500, w: 600, h: 20 },
+      { x: 5000, y: 500, w: 600, h: 20 },
+      { x: 5800, y: 500, w: 600, h: 20 },
 
-      // --- Stepping platforms (y≈430): bridge bottom → middle, reachable
-      // from bottom (gap ~70px) and reaching middle (gap ~60px) ---
-      { x: 540, y: 430, w: 120, h: 16 },
-      { x: 1180, y: 440, w: 120, h: 16 },
-      { x: 1820, y: 430, w: 120, h: 16 },
-      { x: 2460, y: 440, w: 120, h: 16 },
-      { x: 3100, y: 430, w: 120, h: 16 },
-      { x: 3740, y: 440, w: 120, h: 16 },
-      { x: 4380, y: 430, w: 120, h: 16 },
-      { x: 5020, y: 440, w: 120, h: 16 },
-      { x: 5660, y: 430, w: 120, h: 16 },
+      // Middle layer (y=380): 5 platforms, horizontally offset from bottom
+      { x: 600, y: 380, w: 400, h: 16 },
+      { x: 1400, y: 380, w: 400, h: 16 },
+      { x: 2200, y: 380, w: 400, h: 16 },
+      { x: 3000, y: 380, w: 400, h: 16 },
+      { x: 3800, y: 380, w: 400, h: 16 },
+      { x: 4600, y: 380, w: 400, h: 16 },
+      { x: 5400, y: 380, w: 400, h: 16 },
 
-      // --- Middle layer (y≈370): staggered platforms ---
-      { x: 460, y: 370, w: 180, h: 16 },
-      { x: 980, y: 380, w: 180, h: 16 },
-      { x: 1500, y: 370, w: 180, h: 16 },
-      { x: 2020, y: 380, w: 180, h: 16 },
-      { x: 2540, y: 370, w: 180, h: 16 },
-      { x: 3060, y: 380, w: 180, h: 16 },
-      { x: 3580, y: 370, w: 180, h: 16 },
-      { x: 4100, y: 380, w: 180, h: 16 },
-      { x: 4620, y: 370, w: 200, h: 16 },
-      { x: 5140, y: 380, w: 200, h: 16 },
-      { x: 5660, y: 370, w: 200, h: 16 },
-
-      // --- Stepping platforms (y≈300): bridge middle → top ---
-      { x: 700, y: 300, w: 120, h: 16 },
-      { x: 1340, y: 310, w: 120, h: 16 },
-      { x: 1980, y: 300, w: 120, h: 16 },
-      { x: 2620, y: 310, w: 120, h: 16 },
-      { x: 3260, y: 300, w: 120, h: 16 },
-      { x: 3900, y: 310, w: 120, h: 16 },
-      { x: 4540, y: 300, w: 120, h: 16 },
-      { x: 5180, y: 310, w: 120, h: 16 },
-      { x: 5820, y: 300, w: 120, h: 16 },
-
-      // --- Top layer (y≈240): smaller platforms high above ---
-      { x: 700, y: 240, w: 160, h: 16 },
-      { x: 1300, y: 250, w: 160, h: 16 },
-      { x: 1900, y: 240, w: 160, h: 16 },
-      { x: 2500, y: 250, w: 160, h: 16 },
-      { x: 3100, y: 240, w: 160, h: 16 },
-      { x: 3700, y: 250, w: 160, h: 16 },
-      { x: 4300, y: 240, w: 160, h: 16 },
-      { x: 4900, y: 250, w: 180, h: 16 },
-      { x: 5500, y: 240, w: 200, h: 16 },
-      { x: 6000, y: 250, w: 200, h: 16 },
+      // Top layer (y=260): 5 platforms, offset from middle
+      { x: 1000, y: 260, w: 360, h: 16 },
+      { x: 1800, y: 260, w: 360, h: 16 },
+      { x: 2600, y: 260, w: 360, h: 16 },
+      { x: 3400, y: 260, w: 360, h: 16 },
+      { x: 4200, y: 260, w: 360, h: 16 },
+      { x: 5000, y: 260, w: 360, h: 16 },
+      { x: 5800, y: 260, w: 360, h: 16 },
     ],
   },
 ];
