@@ -275,8 +275,10 @@ const MAPS: ArenaMap[] = [
   },
   {
     // 2× the width of wide_void (3200 → 6400), organized as three stacked
-    // layers: bottom (y≈500), middle (y≈340), top (y≈180). No side walls so
-    // players can be knocked off the edges into the void.
+    // layers: bottom (y=500), middle (y=370), top (y=240). Vertical gaps
+    // between adjacent platforms are kept ≤ ~95px (jump height ≈ 141px) so
+    // every layer is reachable by jumping. Stepping platforms bridge the
+    // layers. No side walls so players can be knocked off into the void.
     id: "triple_tower",
     name: "三层深渊",
     width: 6400,
@@ -289,10 +291,10 @@ const MAPS: ArenaMap[] = [
       { x: 2020, y: 500 - PLAYER_H },
       { x: 3520, y: 500 - PLAYER_H },
       { x: 3620, y: 500 - PLAYER_H },
-      { x: 4800, y: 340 - PLAYER_H },
-      { x: 4900, y: 340 - PLAYER_H },
-      { x: 5600, y: 180 - PLAYER_H },
-      { x: 5700, y: 180 - PLAYER_H },
+      { x: 4800, y: 370 - PLAYER_H },
+      { x: 4900, y: 370 - PLAYER_H },
+      { x: 5600, y: 240 - PLAYER_H },
+      { x: 5700, y: 240 - PLAYER_H },
     ],
     platforms: [
       // --- Bottom layer (y=500): long bridges spanning the width with gaps ---
@@ -307,30 +309,53 @@ const MAPS: ArenaMap[] = [
       { x: 5260, y: 500, w: 460, h: 20 },
       { x: 5860, y: 500, w: 460, h: 20 },
 
-      // --- Middle layer (y≈340): staggered platforms for vertical traversal ---
-      { x: 460, y: 360, w: 180, h: 16 },
-      { x: 980, y: 340, w: 180, h: 16 },
-      { x: 1500, y: 320, w: 180, h: 16 },
-      { x: 2020, y: 340, w: 180, h: 16 },
-      { x: 2540, y: 360, w: 180, h: 16 },
-      { x: 3060, y: 320, w: 180, h: 16 },
-      { x: 3580, y: 340, w: 180, h: 16 },
-      { x: 4100, y: 360, w: 180, h: 16 },
-      { x: 4620, y: 320, w: 200, h: 16 },
-      { x: 5140, y: 340, w: 200, h: 16 },
-      { x: 5660, y: 320, w: 200, h: 16 },
+      // --- Stepping platforms (y≈430): bridge bottom → middle, reachable
+      // from bottom (gap ~70px) and reaching middle (gap ~60px) ---
+      { x: 540, y: 430, w: 120, h: 16 },
+      { x: 1180, y: 440, w: 120, h: 16 },
+      { x: 1820, y: 430, w: 120, h: 16 },
+      { x: 2460, y: 440, w: 120, h: 16 },
+      { x: 3100, y: 430, w: 120, h: 16 },
+      { x: 3740, y: 440, w: 120, h: 16 },
+      { x: 4380, y: 430, w: 120, h: 16 },
+      { x: 5020, y: 440, w: 120, h: 16 },
+      { x: 5660, y: 430, w: 120, h: 16 },
 
-      // --- Top layer (y≈180): smaller platforms high above ---
-      { x: 700, y: 180, w: 160, h: 16 },
-      { x: 1300, y: 200, w: 160, h: 16 },
-      { x: 1900, y: 170, w: 160, h: 16 },
-      { x: 2500, y: 190, w: 160, h: 16 },
-      { x: 3100, y: 170, w: 160, h: 16 },
-      { x: 3700, y: 200, w: 160, h: 16 },
-      { x: 4300, y: 180, w: 160, h: 16 },
-      { x: 4900, y: 190, w: 180, h: 16 },
-      { x: 5500, y: 180, w: 200, h: 16 },
-      { x: 6000, y: 200, w: 200, h: 16 },
+      // --- Middle layer (y≈370): staggered platforms ---
+      { x: 460, y: 370, w: 180, h: 16 },
+      { x: 980, y: 380, w: 180, h: 16 },
+      { x: 1500, y: 370, w: 180, h: 16 },
+      { x: 2020, y: 380, w: 180, h: 16 },
+      { x: 2540, y: 370, w: 180, h: 16 },
+      { x: 3060, y: 380, w: 180, h: 16 },
+      { x: 3580, y: 370, w: 180, h: 16 },
+      { x: 4100, y: 380, w: 180, h: 16 },
+      { x: 4620, y: 370, w: 200, h: 16 },
+      { x: 5140, y: 380, w: 200, h: 16 },
+      { x: 5660, y: 370, w: 200, h: 16 },
+
+      // --- Stepping platforms (y≈300): bridge middle → top ---
+      { x: 700, y: 300, w: 120, h: 16 },
+      { x: 1340, y: 310, w: 120, h: 16 },
+      { x: 1980, y: 300, w: 120, h: 16 },
+      { x: 2620, y: 310, w: 120, h: 16 },
+      { x: 3260, y: 300, w: 120, h: 16 },
+      { x: 3900, y: 310, w: 120, h: 16 },
+      { x: 4540, y: 300, w: 120, h: 16 },
+      { x: 5180, y: 310, w: 120, h: 16 },
+      { x: 5820, y: 300, w: 120, h: 16 },
+
+      // --- Top layer (y≈240): smaller platforms high above ---
+      { x: 700, y: 240, w: 160, h: 16 },
+      { x: 1300, y: 250, w: 160, h: 16 },
+      { x: 1900, y: 240, w: 160, h: 16 },
+      { x: 2500, y: 250, w: 160, h: 16 },
+      { x: 3100, y: 240, w: 160, h: 16 },
+      { x: 3700, y: 250, w: 160, h: 16 },
+      { x: 4300, y: 240, w: 160, h: 16 },
+      { x: 4900, y: 250, w: 180, h: 16 },
+      { x: 5500, y: 240, w: 200, h: 16 },
+      { x: 6000, y: 250, w: 200, h: 16 },
     ],
   },
 ];
