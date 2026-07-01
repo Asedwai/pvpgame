@@ -2381,7 +2381,7 @@ export default function Home() {
               onClick={createRoom}
               className="bg-emerald-500 text-white hover:bg-emerald-400"
             >
-              创建多人房间
+              创建多人房间{createMapCode.trim() ? "（用地图码）" : ""}
             </Button>
             <Button
               onClick={() => setEditorOpen((v) => !v)}
@@ -2392,8 +2392,8 @@ export default function Home() {
             <Input
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
-              placeholder="输入房间号"
-              className="max-w-[200px] bg-zinc-900 text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
+              placeholder="输入房间号（加入时用，不要填地图码）"
+              className="max-w-[260px] bg-zinc-900 text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
             />
             <Button
               onClick={() => joinRoom()}
@@ -2411,7 +2411,7 @@ export default function Home() {
             <Textarea
               value={createMapCode}
               onChange={(e) => setCreateMapCode(e.target.value)}
-              placeholder="创建房间时可导入地图码，不填则使用上方预设地图"
+              placeholder="在此粘贴地图码，然后点上方「创建多人房间」即可用该地图开局（留空则用上方预设地图）"
               className="h-24 w-full bg-zinc-900 text-xs text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
             />
             <div className="w-full text-sm text-zinc-300">
