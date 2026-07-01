@@ -247,3 +247,28 @@ Stage Summary:
 - 新增地图 `triple_tower`（三层深渊）：6400×560，三层（底层 y=500 / 中层 y≈340 / 顶层 y≈180），无侧墙可推下深渊。
 - 31 个平台（10 底层长桥 + 11 中层 + 10 顶层），10 个出生点分布三层。
 - lint 干净，Agent Browser 确认渲染正常。
+
+---
+Task ID: 13
+Agent: Z.ai Code (main)
+Task: 重构地图编辑模式，玩家可以自己手画矩形平台。
+
+Work Log:
+- 重构 `src/app/page.tsx` 地图编辑器，从网格瓦片（10 种图块点击放置）改为矩形平台拖拽绘制：
+  - 新增类型：`RectEntry = [x,y,w,h]`、`SpawnEntry = [x,y]`、`RectMapCodePayload = { v:2, name, rects, spawns }`。
+  - 新增 v2 地图码编解码：`encodeRectMapCode` / `decodeRectMapCode`（base64 URL-safe，与 v1 格式独立）。
+  - 新增 `buildArenaMapFromRectCode`：v2 码直接转 ArenaMap（rects→platforms，spawns→spawns，width 取最右平台+400）。
+  - `mapFromState` 优先尝试 v2 解码，失败回退 v1，再回退预设地图（向后兼容旧地图码）。
+  - 编辑器状态重构：`editorTiles`/`editorSelectedBlock`/`editorTileEntries` → `editorPlatforms: Platform[]` + `editorSpawns: SpawnPoint[]` + `editorTool: "platform"|"spawn"|"erase"` + `editorDrag`（拖拽中状态）。
+  - 交互：平台工具鼠标按下→拖拽→松开画矩形（≥8×8 才生效，拖拽中显示琥珀色预览框）；出生点工具点击放置（PLAYER_W×PLAYER_H 绿色锚点）；橡皮工具点击删除最上层平台或出生点；滚轮平移画布。
+  - 初始示例：3 个平台 + 2 个出生点，玩家打开编辑器即可看到示例布局。
+  - 工具栏从 10 种图块 + 清空模式 → 3 个工具（平台/出生点/橡皮）+ "清空全部"按钮。
+  - 导出/导入地图码改用 v2 格式，导出后自动填入创建房间输入框。
+- `npx eslint src/app/page.tsx` → 0 error。dev server 编译通过。
+- 保留 v1 编解码函数与 EDITOR_BLOCKS 常量（v1 回退兼容用），无 lint 警告。
+
+Stage Summary:
+- 编辑器重构为矩形拖拽绘制：平台工具拖拽画任意大小矩形平台，出生点工具点击放锚点，橡皮点击删除。
+- 地图码升级为 v2 格式（rects+spawns），向后兼容 v1。
+- 工具栏简化为 3 工具 + 清空全部。
+- lint 干净，编译通过。
