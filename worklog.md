@@ -226,3 +226,24 @@ Stage Summary:
 - 修复：拳命中目标时清 `target.hookPullLeft = 0`，确保击退速度不被拉拽归零。
 - 与冲刺撞人（resolveDashCollisions 已有 `other.hookPullLeft = 0`）行为一致。
 - lint 干净，代码审查确认修复正确。
+
+---
+Task ID: 12
+Agent: Z.ai Code (main)
+Task: 创作新地图：深渊长桥的两倍大（6400px），分三层。
+
+Work Log:
+- 在 `src/app/page.tsx` 的 MAPS 数组末尾新增 `triple_tower`（三层深渊）地图：
+  - 尺寸：width=6400（深渊长桥 3200 的 2 倍），wallLeft/wallRight=false（可被推下深渊）。
+  - 三层结构：
+    - 底层（y=500）：10 段长桥（460-520px 宽），带间隙，贯穿整个宽度。
+    - 中层（y≈320-360）：11 个错落平台（180-200px 宽），用于垂直Traversal。
+    - 顶层（y≈170-200）：10 个小平台（160-200px 宽），高悬上方。
+  - 出生点：6 个底层 + 2 个中层 + 2 个顶层，分布在地图各处。
+- `npx eslint src/app/page.tsx` → 0 error。
+- Agent Browser 验证：地图出现在下拉菜单"三层深渊"；创建房间后 worldWidth=6400px，玩家在底层 y=448 生成（500-52）；0 console error。
+
+Stage Summary:
+- 新增地图 `triple_tower`（三层深渊）：6400×560，三层（底层 y=500 / 中层 y≈340 / 顶层 y≈180），无侧墙可推下深渊。
+- 31 个平台（10 底层长桥 + 11 中层 + 10 顶层），10 个出生点分布三层。
+- lint 干净，Agent Browser 确认渲染正常。
