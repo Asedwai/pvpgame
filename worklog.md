@@ -316,3 +316,26 @@ Stage Summary:
 - 加入失败改善：6 秒连接超时 + 友好提示，避免永久等待。
 - 用户地图码损坏为复制粘贴问题（双段拼接），有效部分可正常解码。
 - lint 干净。
+
+---
+Task ID: 16
+Agent: Z.ai Code (main)
+Task: 修复 BUG：地图纵坐标足够长时，摄像头 Y 坐标不跟随。
+
+Work Log:
+- 根因：原摄像头只有 viewX（水平跟随），无 viewY（垂直跟随）。自定义大地图（用户地图码含 y=-149/-35/85 等高位平台）玩家爬到高处会离开 560px 可视区域。
+- 修复（src/app/page.tsx）：
+  1. 新增 `mapVerticalBounds(map)`：计算所有平台+出生点的垂直范围 [top, bottom]。
+  2. 新增 `clampViewY(v, map, viewHeight)`：把 viewY 限制在 [min(top-40,0), max(bottom+40,ARENA_HEIGHT)-viewHeight]，支持负 y（高位平台）。
+  3. `RenderFrame` 类型加 `viewY: number`；renderFrame 初始化/backToMenu/createRoom/startMatchWithMap 全部加 viewY:0。
+  4. rAF tick host 分支：计算 `targetViewY = clampViewY(me.y + PLAYER_H/2 - ARENA_HEIGHT/2, map, ARENA_HEIGHT)`，重生时 snap、否则 stepCameraWithSpeed(2400) 平滑跟随。
+  5. rAF tick guest 分支：同样计算 viewY，stepCameraWithSpeed(1900) 平滑跟随。
+  6. 渲染：world container transform 改为 `translate3d(-viewX, -viewY, 0)`，height 改为 `max(ARENA_HEIGHT, mapVerticalBounds(map).bottom+80)` 以容纳高位平台；localSelf 的 screenY 改为 `worldY - viewY`。
+  7. `const viewY = role === "menu" ? 0 : renderFrame.viewY`。
+- `npx eslint src/app/page.tsx` → 0 error。dev server 编译通过。
+
+Stage Summary:
+- 新增垂直摄像头跟随：viewY 跟随玩家 y 坐标，限制在地图垂直范围 [top-40, bottom+40-ARENA_HEIGHT]。
+- 世界容器 transform 含 -viewY，height 扩展到地图实际底部；localSelf screenY 减去 viewY。
+- host/guest 双向支持，重生 snap、移动平滑。
+- lint 干净，编译通过。

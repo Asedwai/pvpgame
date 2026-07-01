@@ -1251,6 +1251,33 @@ function clampView(v: number, worldWidth: number, viewWidth: number): number {
   return Math.max(0, Math.min(v, maxX));
 }
 
+// Vertical extent of a map: top of the highest platform to bottom of the
+// lowest. Used to clamp the camera's Y so players on tall custom maps stay
+// on screen.
+function mapVerticalBounds(map: ArenaMap): { top: number; bottom: number } {
+  if (map.platforms.length === 0) return { top: 0, bottom: ARENA_HEIGHT };
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const p of map.platforms) {
+    top = Math.min(top, p.y);
+    bottom = Math.max(bottom, p.y + p.h);
+  }
+  // Include spawn points too (they may sit above platforms).
+  for (const s of map.spawns) {
+    top = Math.min(top, s.y);
+    bottom = Math.max(bottom, s.y + PLAYER_H);
+  }
+  return { top, bottom };
+}
+
+function clampViewY(v: number, map: ArenaMap, viewHeight: number): number {
+  const { top, bottom } = mapVerticalBounds(map);
+  const minY = Math.min(top - 40, 0);
+  const maxY = Math.max(bottom + 40, ARENA_HEIGHT) - viewHeight;
+  if (maxY <= minY) return minY;
+  return Math.max(minY, Math.min(v, maxY));
+}
+
 function clampPlayerXToMap(x: number, map: ArenaMap): number {
   let nextX = x;
   if (map.wallLeft) nextX = Math.max(0, nextX);
@@ -1286,6 +1313,7 @@ type VisualPlayer = {
 type RenderFrame = {
   visualPlayers: VisualPlayer[];
   viewX: number;
+  viewY: number;
 };
 
 function toVisualPlayers(players: PlayerState[]): VisualPlayer[] {
@@ -1333,6 +1361,7 @@ export default function Home() {
   const [renderFrame, setRenderFrame] = useState<RenderFrame>(() => ({
     visualPlayers: toVisualPlayers(makeHostGame("玩家", MAPS[0].id).players),
     viewX: 0,
+    viewY: 0,
   }));
   const [cameraWidth, setCameraWidth] = useState(CAMERA_DEFAULT_VIEW_WIDTH);
 
@@ -1785,18 +1814,22 @@ export default function Home() {
         if (role === "host") {
           const me = targets.find((p) => p.id === myPlayerId) ?? targets[0];
           let nextView = prev.viewX;
+          let nextViewY = prev.viewY;
           if (me) {
+            const targetViewY = clampViewY(me.y + PLAYER_H / 2 - ARENA_HEIGHT / 2, map, ARENA_HEIGHT);
             // Snap the camera when the local player just respawned so we don't
             // smoothly pan across the whole arena from the death location.
             if (me.respawnTick !== lastRespawnTickRef.current) {
               lastRespawnTickRef.current = me.respawnTick;
               nextView = clampView(me.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
+              nextViewY = targetViewY;
             } else {
               const targetView = clampView(me.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
               nextView = stepCameraWithSpeed(prev.viewX, targetView, dt, 2400);
+              nextViewY = stepCameraWithSpeed(prev.viewY, targetViewY, dt, 2400);
             }
           }
-          return { visualPlayers: toVisualPlayers(targets), viewX: nextView };
+          return { visualPlayers: toVisualPlayers(targets), viewX: nextView, viewY: nextViewY };
         }
 
         const prevMap = new Map(prev.visualPlayers.map((p) => [p.id, p]));
@@ -1863,14 +1896,23 @@ export default function Home() {
 
         const meX = role === "guest" ? meVisualX ?? meServer?.x : meServer?.x;
         let nextView = prev.viewX;
+        let nextViewY = prev.viewY;
+        const meY = meServer?.y;
         if (meServer && meServer.respawnTick !== lastRespawnTickRef.current) {
           // Snap the camera on respawn for the guest too.
           lastRespawnTickRef.current = meServer.respawnTick;
           nextView = clampView(meServer.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
-        } else if (meX !== undefined) {
-          const targetView = clampView(meX + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
-          // Keep guest camera smooth to avoid hard snap when network updates jump (e.g. hook pull).
-          nextView = role === "guest" ? stepCameraWithSpeed(prev.viewX, targetView, dt, 1900) : stepCamera(prev.viewX, targetView, dt);
+          if (meY !== undefined) nextViewY = clampViewY(meY + PLAYER_H / 2 - ARENA_HEIGHT / 2, map, ARENA_HEIGHT);
+        } else {
+          if (meX !== undefined) {
+            const targetView = clampView(meX + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
+            // Keep guest camera smooth to avoid hard snap when network updates jump (e.g. hook pull).
+            nextView = role === "guest" ? stepCameraWithSpeed(prev.viewX, targetView, dt, 1900) : stepCamera(prev.viewX, targetView, dt);
+          }
+          if (meY !== undefined) {
+            const targetViewY = clampViewY(meY + PLAYER_H / 2 - ARENA_HEIGHT / 2, map, ARENA_HEIGHT);
+            nextViewY = stepCameraWithSpeed(prev.viewY, targetViewY, dt, 1900);
+          }
         }
 
         const serverSnapshot = new Map<number, { x: number; y: number; vx: number; vy: number; onGround: boolean }>();
@@ -1879,7 +1921,7 @@ export default function Home() {
         }
         lastServerSampleRef.current = serverSnapshot;
 
-        return { visualPlayers: stabilizedVisual, viewX: nextView };
+        return { visualPlayers: stabilizedVisual, viewX: nextView, viewY: nextViewY };
       });
 
       raf = requestAnimationFrame(tick);
@@ -1984,7 +2026,7 @@ export default function Home() {
     const fresh = makeHostGame(hostName, pickedMap.id, customCode);
     gameRef.current = fresh;
     setGame(fresh);
-    setRenderFrame({ visualPlayers: toVisualPlayers(fresh.players), viewX: 0 });
+    setRenderFrame({ visualPlayers: toVisualPlayers(fresh.players), viewX: 0, viewY: 0 });
     setMyPlayerId(1);
     setRole("host");
     void publishRoomSnapshot(id);
@@ -2109,7 +2151,7 @@ export default function Home() {
     closeOnline();
     setRole("menu");
     setStatus("输入昵称后创建或加入房间");
-    setRenderFrame((prev) => ({ ...prev, viewX: 0 }));
+    setRenderFrame((prev) => ({ ...prev, viewX: 0, viewY: 0 }));
     void refreshRooms(true);
   }
 
@@ -2129,7 +2171,7 @@ export default function Home() {
     };
     gameRef.current = nextGame;
     setGame(nextGame);
-    setRenderFrame({ visualPlayers: toVisualPlayers(nextGame.players), viewX: 0 });
+    setRenderFrame({ visualPlayers: toVisualPlayers(nextGame.players), viewX: 0, viewY: 0 });
     setStatus(`地图已切换: ${chosenMap.name}`);
   }
 
@@ -2143,6 +2185,7 @@ export default function Home() {
   // current game state directly during render (no setState needed).
   const visualPlayers = role === "menu" ? toVisualPlayers(game.players) : renderFrame.visualPlayers;
   const viewX = role === "menu" ? 0 : renderFrame.viewX;
+  const viewY = role === "menu" ? 0 : renderFrame.viewY;
   const visualById = useMemo(() => new Map(visualPlayers.map((p) => [p.id, p])), [visualPlayers]);
   const localSelf = activeGame.players.find((p) => p.id === myPlayerId) ?? null;
   const worldPlayers = useMemo(
@@ -2608,8 +2651,12 @@ export default function Home() {
               <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(14,22,40,0.8),rgba(10,10,10,0.6))]" />
 
               <div
-                className="absolute left-0 top-0 h-full will-change-transform"
-                style={{ width: `${currentMap.width}px`, transform: `translate3d(${-viewX}px, 0, 0)` }}
+                className="absolute left-0 top-0 will-change-transform"
+                style={{
+                  width: `${currentMap.width}px`,
+                  height: `${Math.max(ARENA_HEIGHT, mapVerticalBounds(currentMap).bottom + 80)}px`,
+                  transform: `translate3d(${-viewX}px, ${-viewY}px, 0)`,
+                }}
               >
                 {currentMap.wallLeft && <div className="absolute left-0 top-0 h-full w-1 bg-cyan-300/70" />}
                 {currentMap.wallRight && (
@@ -2655,7 +2702,7 @@ export default function Home() {
                 const worldX = visual?.x ?? localSelf.x;
                 const worldY = visual?.y ?? localSelf.y;
                 const screenX = worldX - viewX;
-                const screenY = worldY;
+                const screenY = worldY - viewY;
                 return <div className="absolute left-0 top-0 h-full w-full">{renderPlayerBody(localSelf, screenX, screenY)}</div>;
               })()}
               {activeGame.matchEnded && (
