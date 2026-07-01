@@ -1973,7 +1973,7 @@ export default function Home() {
     const hostName = nickname.trim().slice(0, 14) || "主机";
     const pickedMap = getMapById(selectedMapId);
     const trimmedCode = createMapCode.trim();
-    const customCode = trimmedCode ? (decodeMapCode(trimmedCode) ? trimmedCode : null) : null;
+    const customCode = trimmedCode ? (decodeRectMapCode(trimmedCode) || decodeMapCode(trimmedCode) ? trimmedCode : null) : null;
     if (trimmedCode && !customCode) {
       setStatus("地图码无效，请先修正再创建房间");
       return;
