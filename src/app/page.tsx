@@ -274,57 +274,77 @@ const MAPS: ArenaMap[] = [
     ],
   },
   {
-    // 1.5× the width of wide_void (3200 → 4800). Mirrors wide_void's design:
-    // a bottom row of long bridges with jumpable gaps, a dynamic middle band
-    // of staggered platforms whose height rises and falls across the width,
-    // and sparse high platforms up top. No side walls — the void kills.
+    // 1.5× the width of wide_void (3200 → 4800). Four distinct zones keep
+    // each region from feeling the same:
+    //  A (x≈0-1200)  密集近战 — tight overlapping platforms for vertical brawling
+    //  B (x≈1200-2400) 深渊断桥 — wide gaps between bridges, movement-punishing
+    //  C (x≈2400-3600) 尖刺大厅 — floor spikes force players onto platforms
+    //  D (x≈3600-4800) 高塔攀登 — vertical stack climbing to a top perch
+    // No side walls — the void kills.
     id: "triple_tower",
     name: "三层深渊",
     width: 4800,
     wallLeft: false,
     wallRight: false,
     spawns: [
-      { x: 420, y: 500 - PLAYER_H },
-      { x: 520, y: 500 - PLAYER_H },
-      { x: 1620, y: 500 - PLAYER_H },
-      { x: 1720, y: 500 - PLAYER_H },
-      { x: 2920, y: 500 - PLAYER_H },
-      { x: 3020, y: 500 - PLAYER_H },
-      { x: 4120, y: 500 - PLAYER_H },
-      { x: 4220, y: 500 - PLAYER_H },
+      { x: 360, y: 500 - PLAYER_H },
+      { x: 460, y: 500 - PLAYER_H },
+      { x: 1560, y: 500 - PLAYER_H },
+      { x: 1660, y: 500 - PLAYER_H },
+      { x: 2760, y: 400 - PLAYER_H },
+      { x: 2860, y: 400 - PLAYER_H },
+      { x: 3960, y: 500 - PLAYER_H },
+      { x: 4060, y: 500 - PLAYER_H },
     ],
     platforms: [
-      // --- Bottom layer (y=500): 6 long bridges with jumpable gaps (~150px) ---
-      { x: 260, y: 500, w: 460, h: 20 },
-      { x: 860, y: 500, w: 460, h: 20 },
-      { x: 1460, y: 500, w: 460, h: 20 },
-      { x: 2060, y: 500, w: 460, h: 20 },
-      { x: 2660, y: 500, w: 460, h: 20 },
-      { x: 3260, y: 500, w: 460, h: 20 },
-      { x: 3860, y: 500, w: 460, h: 20 },
-      { x: 4460, y: 500, w: 260, h: 20 },
+      // ===== Zone A: 密集近战 (x≈0-1200) — tight overlapping platforms =====
+      { x: 200, y: 500, w: 360, h: 20 },
+      { x: 660, y: 500, w: 320, h: 20 },
+      { x: 1040, y: 500, w: 160, h: 20 },
+      { x: 360, y: 400, w: 180, h: 16 },
+      { x: 680, y: 380, w: 180, h: 16 },
+      { x: 960, y: 400, w: 160, h: 16 },
+      { x: 480, y: 290, w: 160, h: 16 },
+      { x: 780, y: 270, w: 160, h: 16 },
+      { x: 600, y: 180, w: 200, h: 16 },
 
-      // --- Middle band: staggered platforms with rising/falling height
-      // (400→380→340→300→340→380→300→340→380), creating vertical flow ---
-      { x: 560, y: 400, w: 180, h: 16 },
-      { x: 980, y: 380, w: 180, h: 16 },
-      { x: 1360, y: 340, w: 180, h: 16 },
-      { x: 1760, y: 300, w: 180, h: 16 },
-      { x: 2160, y: 340, w: 180, h: 16 },
-      { x: 2560, y: 380, w: 180, h: 16 },
-      { x: 2960, y: 300, w: 180, h: 16 },
-      { x: 3360, y: 340, w: 180, h: 16 },
-      { x: 3760, y: 380, w: 180, h: 16 },
-      { x: 4160, y: 340, w: 180, h: 16 },
+      // ===== Zone B: 深渊断桥 (x≈1200-2400) — long bridges, wide gaps =====
+      { x: 1280, y: 500, w: 280, h: 20 },
+      { x: 1740, y: 500, w: 240, h: 20 },
+      { x: 2180, y: 500, w: 220, h: 20 },
+      { x: 1500, y: 380, w: 160, h: 16 },
+      { x: 1900, y: 360, w: 160, h: 16 },
+      { x: 2260, y: 380, w: 140, h: 16 },
+      { x: 1700, y: 240, w: 140, h: 16 },
+      { x: 2080, y: 220, w: 140, h: 16 },
 
-      // --- High top platforms (y≈210-250): sparse, strategic ---
-      { x: 740, y: 250, w: 150, h: 16 },
-      { x: 1260, y: 220, w: 150, h: 16 },
-      { x: 1880, y: 210, w: 150, h: 16 },
-      { x: 2480, y: 230, w: 150, h: 16 },
-      { x: 3080, y: 210, w: 150, h: 16 },
-      { x: 3680, y: 240, w: 150, h: 16 },
-      { x: 4280, y: 220, w: 150, h: 16 },
+      // ===== Zone C: 尖刺大厅 (x≈2400-3600) — floor spikes, platform-only safety =====
+      { x: 2480, y: 500, w: 200, h: 20 },
+      { x: 2820, y: 500, w: 180, h: 20 },
+      { x: 3160, y: 500, w: 180, h: 20 },
+      { x: 3480, y: 500, w: 160, h: 20 },
+      { x: 2700, y: 400, w: 160, h: 16 },
+      { x: 3060, y: 380, w: 160, h: 16 },
+      { x: 3380, y: 400, w: 160, h: 16 },
+      { x: 2880, y: 280, w: 160, h: 16 },
+      { x: 3220, y: 260, w: 160, h: 16 },
+
+      // ===== Zone D: 高塔攀登 (x≈3600-4800) — vertical stack to a perch =====
+      { x: 3700, y: 500, w: 260, h: 20 },
+      { x: 4280, y: 500, w: 320, h: 20 },
+      { x: 4040, y: 410, w: 160, h: 16 },
+      { x: 4380, y: 400, w: 160, h: 16 },
+      { x: 3860, y: 320, w: 150, h: 16 },
+      { x: 4220, y: 310, w: 150, h: 16 },
+      { x: 4580, y: 320, w: 150, h: 16 },
+      { x: 4060, y: 220, w: 180, h: 16 },
+      { x: 4400, y: 210, w: 220, h: 16 },
+    ],
+    spikes: [
+      // Zone C floor spikes filling the gaps between platforms
+      { x: 2680, y: 544, size: 56, dir: "up" },
+      { x: 3000, y: 544, size: 56, dir: "up" },
+      { x: 3340, y: 544, size: 56, dir: "up" },
     ],
   },
 ];
