@@ -1328,6 +1328,8 @@ export default function Home() {
   ]);
   const [editorDrag, setEditorDrag] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
   const [editorPan, setEditorPan] = useState({ x: 0, y: 0 });
+  // Middle-mouse (wheel button) drag pans the editor canvas.
+  const editorPanDragRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<number>(1);
   const [game, setGame] = useState<GameState>(() => makeHostGame("玩家", MAPS[0].id));
   const [renderFrame, setRenderFrame] = useState<RenderFrame>(() => ({
@@ -2181,6 +2183,13 @@ export default function Home() {
   }
 
   function onEditorMouseDown(ev: MouseEvent<HTMLDivElement>) {
+    // Middle mouse button (wheel button) drags to pan the canvas.
+    if (ev.button === 1) {
+      ev.preventDefault();
+      editorPanDragRef.current = { startX: ev.clientX, startY: ev.clientY, panX: editorPan.x, panY: editorPan.y };
+      return;
+    }
+    if (ev.button !== 0) return;
     const { x, y } = editorWorldCoords(ev.clientX, ev.clientY);
     if (editorTool === "spawn") {
       setEditorSpawns((prev) => [...prev, { x: x - PLAYER_W / 2, y: y - PLAYER_H }]);
@@ -2205,12 +2214,23 @@ export default function Home() {
   }
 
   function onEditorMouseMove(ev: MouseEvent<HTMLDivElement>) {
+    // Middle-mouse pan takes priority over drawing.
+    const pan = editorPanDragRef.current;
+    if (pan) {
+      setEditorPan({ x: pan.panX + (ev.clientX - pan.startX), y: pan.panY + (ev.clientY - pan.startY) });
+      return;
+    }
     if (!editorDrag) return;
     const { x, y } = editorWorldCoords(ev.clientX, ev.clientY);
     setEditorDrag((prev) => (prev ? { ...prev, curX: x, curY: y } : null));
   }
 
-  function onEditorMouseUp() {
+  function onEditorMouseUp(ev: MouseEvent<HTMLDivElement>) {
+    // Release middle-mouse pan.
+    if (ev.button === 1) {
+      editorPanDragRef.current = null;
+      return;
+    }
     if (!editorDrag) return;
     const { startX, startY, curX, curY } = editorDrag;
     const x = Math.min(startX, curX);
@@ -2448,82 +2468,96 @@ export default function Home() {
           </section>
         )}
 
-        {role === "menu" && editorOpen ? (
-          <section className="space-y-3 pb-24">
-            <div
-              ref={editorViewportRef}
-              onWheel={(ev) => {
-                ev.preventDefault();
-                setEditorPan((prev) => ({ x: prev.x + ev.deltaX, y: prev.y + ev.deltaY }));
-              }}
-              onMouseDown={onEditorMouseDown}
-              onMouseMove={onEditorMouseMove}
-              onMouseUp={onEditorMouseUp}
-              onMouseLeave={onEditorMouseUp}
-              className="relative h-[560px] w-full cursor-crosshair overflow-hidden rounded-md border border-zinc-700 bg-zinc-900"
-              style={{
-                backgroundImage:
-                  "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
-                backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
-                backgroundPosition: `${-editorPan.x}px ${-editorPan.y}px`,
-              }}
-            >
-              {/* Existing platforms */}
-              {editorPlatforms.map((p, idx) => (
-                <div
-                  key={`p-${idx}`}
-                  className="absolute bg-zinc-700"
-                  style={{ left: p.x - editorPan.x, top: p.y - editorPan.y, width: p.w, height: p.h }}
-                />
-              ))}
-              {/* Spawn points */}
-              {editorSpawns.map((s, idx) => (
-                <div
-                  key={`s-${idx}`}
-                  className="absolute rounded-sm border border-emerald-400 bg-emerald-500/30"
-                  style={{ left: s.x - editorPan.x, top: s.y - editorPan.y, width: PLAYER_W, height: PLAYER_H }}
-                >
-                  <div className="mx-auto mt-2 h-5 w-1.5 bg-emerald-400" />
-                </div>
-              ))}
-              {/* Drag preview rectangle */}
-              {dragRect && (
-                <div
-                  className="absolute border-2 border-amber-400 bg-amber-400/20"
-                  style={{ left: dragRect.x - editorPan.x, top: dragRect.y - editorPan.y, width: dragRect.w, height: dragRect.h }}
-                />
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+        {role === "menu" && editorOpen ? null : null}
+        {role === "menu" && editorOpen && (
+          <div className="fixed inset-0 z-40 flex flex-col bg-zinc-950">
+            {/* Top toolbar */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 bg-zinc-950 px-4 py-2 text-sm">
               <Input
                 value={editorMapName}
                 onChange={(e) => setEditorMapName(e.target.value)}
                 placeholder="地图名"
                 className="max-w-[200px] bg-zinc-900 text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
               />
-              <Button onClick={exportEditorCode} className="bg-emerald-500 text-white hover:bg-emerald-400">
+              <Button onClick={exportEditorCode} className="bg-emerald-500 text-white hover:bg-emerald-400" size="sm">
                 导出地图码
               </Button>
-              <Button onClick={importEditorCode} className="bg-sky-500 text-white hover:bg-sky-400">
+              <Button onClick={importEditorCode} className="bg-sky-500 text-white hover:bg-sky-400" size="sm">
                 导入地图码
               </Button>
               <Button
                 onClick={() => { setEditorPlatforms([]); setEditorSpawns([]); }}
                 variant="secondary"
                 className="bg-zinc-700 text-zinc-100 hover:bg-zinc-600"
+                size="sm"
               >
                 清空全部
               </Button>
-              <span className="text-zinc-400">平台工具：拖拽画矩形；出生点工具：点击放置；橡皮：点击删除。滚轮平移。</span>
+              <span className="text-zinc-400">
+                左键拖拽画平台 · 中键（滑轮）拖拽平移 · 滚轮也可平移 ·
+                工具：{editorTool === "platform" ? "平台" : editorTool === "spawn" ? "出生点" : "橡皮"}
+              </span>
+              <Button
+                onClick={() => setEditorOpen(false)}
+                variant="secondary"
+                className="ml-auto bg-zinc-700 text-zinc-100 hover:bg-zinc-600"
+                size="sm"
+              >
+                关闭编辑
+              </Button>
             </div>
-            <Textarea
-              value={editorCodeInput}
-              onChange={(e) => setEditorCodeInput(e.target.value)}
-              placeholder="地图码"
-              className="h-24 w-full bg-zinc-900 text-xs text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
-            />
-            <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-zinc-800 bg-zinc-950/95 px-4 py-2 backdrop-blur">
-              <div className="mx-auto flex w-full max-w-7xl gap-2 overflow-x-auto pb-1">
+
+            {/* Full-screen canvas */}
+            <div className="relative flex-1 overflow-hidden bg-zinc-900">
+              <div
+                ref={editorViewportRef}
+                onWheel={(ev) => {
+                  ev.preventDefault();
+                  setEditorPan((prev) => ({ x: prev.x + ev.deltaX, y: prev.y + ev.deltaY }));
+                }}
+                onMouseDown={onEditorMouseDown}
+                onMouseMove={onEditorMouseMove}
+                onMouseUp={onEditorMouseUp}
+                onMouseLeave={(ev) => { if (ev.button === 0) onEditorMouseUp(ev); }}
+                className="absolute inset-0 cursor-crosshair"
+                style={{
+                  backgroundImage:
+                    "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
+                  backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
+                  backgroundPosition: `${-editorPan.x}px ${-editorPan.y}px`,
+                }}
+              >
+                {/* Existing platforms */}
+                {editorPlatforms.map((p, idx) => (
+                  <div
+                    key={`p-${idx}`}
+                    className="absolute bg-zinc-700"
+                    style={{ left: p.x - editorPan.x, top: p.y - editorPan.y, width: p.w, height: p.h }}
+                  />
+                ))}
+                {/* Spawn points */}
+                {editorSpawns.map((s, idx) => (
+                  <div
+                    key={`s-${idx}`}
+                    className="absolute rounded-sm border border-emerald-400 bg-emerald-500/30"
+                    style={{ left: s.x - editorPan.x, top: s.y - editorPan.y, width: PLAYER_W, height: PLAYER_H }}
+                  >
+                    <div className="mx-auto mt-2 h-5 w-1.5 bg-emerald-400" />
+                  </div>
+                ))}
+                {/* Drag preview rectangle */}
+                {dragRect && (
+                  <div
+                    className="absolute border-2 border-amber-400 bg-amber-400/20"
+                    style={{ left: dragRect.x - editorPan.x, top: dragRect.y - editorPan.y, width: dragRect.w, height: dragRect.h }}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Bottom tool selector */}
+            <div className="border-t border-zinc-800 bg-zinc-950 px-4 py-2">
+              <div className="flex gap-2 overflow-x-auto pb-1">
                 {([
                   { id: "platform", name: "平台" },
                   { id: "spawn", name: "出生点" },
@@ -2539,8 +2573,17 @@ export default function Home() {
                 ))}
               </div>
             </div>
-          </section>
-        ) : (
+
+            {/* Map code textarea (collapsible bottom) */}
+            <Textarea
+              value={editorCodeInput}
+              onChange={(e) => setEditorCodeInput(e.target.value)}
+              placeholder="地图码（导出后显示于此，也可粘贴地图码后点导入）"
+              className="h-20 w-full rounded-none border-0 border-t border-zinc-800 bg-zinc-900 text-xs text-zinc-100 ring-0 placeholder:text-zinc-500 focus-visible:ring-0"
+            />
+          </div>
+        )}
+        {role !== "menu" && (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-200">
               <span className="font-semibold text-zinc-100">击杀排行榜:</span>

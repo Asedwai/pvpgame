@@ -272,3 +272,24 @@ Stage Summary:
 - 地图码升级为 v2 格式（rects+spawns），向后兼容 v1。
 - 工具栏简化为 3 工具 + 清空全部。
 - lint 干净，编译通过。
+
+---
+Task ID: 14
+Agent: Z.ai Code (main)
+Task: 地图编辑模式全屏覆盖整个浏览器页面，只显示编辑相关内容，支持滑轮（中键）拖动查看地图。
+
+Work Log:
+- 修改 `src/app/page.tsx` 编辑器：
+  1. **全屏覆盖**：编辑器从内联 section 改为 `fixed inset-0 z-40` 全屏覆盖层（`bg-zinc-950` 不透明背景），遮盖整个浏览器视口，只显示编辑器内容（顶部工具栏 + 全屏画布 + 底部工具选择 + 地图码框）。主菜单/footer 被完全遮挡。
+  2. **中键拖拽平移**：新增 `editorPanDragRef`，`onEditorMouseDown` 检测 `ev.button === 1`（滑轮中键）启动平移拖拽，`onEditorMouseMove` 中键拖拽时更新 `editorPan`，`onEditorMouseUp` 释放。中键拖拽优先于左键画平台。
+  3. **滚轮平移保留**：`onWheel` 仍可平移（ deltaX/deltaY）。
+  4. **布局结构**：顶部工具栏（地图名/导出/导入/清空/关闭编辑/操作提示）+ flex-1 全屏画布（`absolute inset-0`）+ 底部 3 工具选择 + 地图码 textarea。
+  5. **关闭按钮**：顶部右侧"关闭编辑"按钮替代原"关闭地图编辑"切换。
+  6. 游戏对局 UI（排行榜/竞技场）改为 `{role !== "menu" && (...)}` 条件渲染，菜单+编辑器开启时显示全屏编辑器。
+- `npx eslint src/app/page.tsx` → 0 error。dev server 编译通过（GET 200）。
+
+Stage Summary:
+- 编辑器全屏覆盖：`fixed inset-0 z-40`，不透明背景，只显示编辑相关 UI。
+- 平移方式：中键（滑轮）按下拖拽平移 + 滚轮滚动平移（双方式）。
+- 左键拖拽画平台不受影响；中键拖拽优先。
+- lint 干净，编译通过。
