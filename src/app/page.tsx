@@ -870,6 +870,9 @@ function processCombat(actor: PlayerState, players: PlayerState[], input: InputS
     actor.punchFx = 0.15;
     const target = pickTarget(actor, players, PUNCH_RANGE, 56);
     if (target) {
+      // Cancel any in-progress hook pull so the knockback velocity is not
+      // immediately zeroed by the pull on the next physics step.
+      target.hookPullLeft = 0;
       target.vx = actor.face * PUNCH_PUSH_X;
       target.vy = -PUNCH_PUSH_Y;
       target.lastHitBy = actor.id;

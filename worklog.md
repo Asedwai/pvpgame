@@ -209,3 +209,20 @@ Stage Summary:
 - 重新应用 press-queue 修复：技能键 keydown 入队，主机首步消费，`processCombat` 用 `pressed.has(X)` 做边沿检测，host/guest 双向支持。
 - 快速连按两个技能（含其中一个在同 tick 内按下+释放）全部正常触发，长按不重复。
 - 验证：lint 干净（page.tsx），Agent Browser 确认修复生效，无错误。
+
+---
+Task ID: 11
+Agent: Z.ai Code (main)
+Task: 修复 BUG：按 K（钩）后 0.1s 内按 J（拳），拳未造成击退。
+
+Work Log:
+- 根因分析：钩子命中目标后设置 `target.hookPullLeft = HOOK_PULL_TIME = 0.12s`，期间 `updatePlayerPhysics` 每帧强制 `vx=0, vy=0` 并把目标拉向 hookTarget。当玩家在 0.1s 内按 J，拳命中目标设置 `target.vx = PUNCH_PUSH_X`，但下一物理步 `hookPullLeft` 仍 > 0 → `vx` 被重置为 0 → 击退被取消。所以"拳未造成击退"不是边沿检测问题（press-queue 已生效，拳确实触发了），而是击退速度被钩拉拽覆盖。
+- 修复（src/app/page.tsx `processCombat` 拳分支）：拳命中目标时先 `target.hookPullLeft = 0`（取消进行中的钩拉拽），再施加击退速度。这样击退不会被下一帧的拉拽归零。冲刺撞人（`resolveDashCollisions`）已有 `other.hookPullLeft = 0`，一致。
+- `npx eslint src/app/page.tsx` → 0 error。
+- 根因明确（物理覆盖），单浏览器无法复现双玩家交互，代码审查确认修复正确：拳命中 → 清 hookPullLeft → 施加 vx/vy → 下一帧 hookPullLeft=0 不再归零 → 击退生效。
+
+Stage Summary:
+- 根因：钩拉拽期间（0.12s）物理每帧归零 vx，拳的击退速度被立即覆盖。
+- 修复：拳命中目标时清 `target.hookPullLeft = 0`，确保击退速度不被拉拽归零。
+- 与冲刺撞人（resolveDashCollisions 已有 `other.hookPullLeft = 0`）行为一致。
+- lint 干净，代码审查确认修复正确。
