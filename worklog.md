@@ -418,3 +418,18 @@ Stage Summary:
 - 修复：所有把 top 玩家向上移的分支先检查新位置是否与平台重叠，重叠则不移动。
 - 新增 blockedByPlatformAt helper。
 - lint 干净，编译通过。
+
+---
+Task ID: 21
+Agent: Z.ai Code (main)
+Task: 修复 BUG：地图编辑模式右边一堆绿色东西；Ctrl+滚轮触发浏览器缩放。
+
+Work Log:
+- **绿色东西**：`renderEditorTile(1)`（重生锚）的旗帜用 `absolute` 定位但父 div 无 `position: relative`，旗帜溢出到网格单元外（尤其底部方块栏的 6×6 缩略图）。修复：父 div 加 `relative overflow-hidden`，旗帜改用相对单元的百分比定位（旗杆 left:20%/top:15%/w:8%/h:70%，旗布 left:28%/top:15%/w:45%/h:35%），完全包含在单元内。
+- **Ctrl+滚轮触发浏览器缩放**：React 的 `onWheel` 是 passive 事件，`preventDefault()` 无效，浏览器仍缩放。修复：移除 JSX `onWheel`，改用 `useEffect` 在 `editorViewportRef` 上 `addEventListener("wheel", handler, { passive: false })`。handler 内 `ev.preventDefault()` 阻止浏览器缩放，Ctrl+滚轮调整 editorZoom（0.2-4x），普通滚轮平移。新增 `editorZoomRef` 镜像 editorZoom 供 handler 闭包读取当前值。移除废弃的 `onEditorWheel` 函数。
+- `npx eslint src/app/page.tsx` → 0 error。编译通过。
+
+Stage Summary:
+- 重生锚渲染：父 div relative+overflow-hidden，旗帜定位在单元内，不再溢出。
+- Ctrl+滚轮：非 passive wheel 监听器，preventDefault 阻止浏览器缩放，仅缩放地图画布。
+- lint 干净，编译通过。

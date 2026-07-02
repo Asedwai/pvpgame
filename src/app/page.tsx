@@ -1528,6 +1528,9 @@ export default function Home() {
   const editorPanDragRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   // Left-mouse paint drag: track whether we're currently painting (placing/clearing).
   const editorPaintingRef = useRef<{ active: boolean }>({ active: false });
+  // Mirror editorZoom for use inside the non-passive wheel listener closure.
+  const editorZoomRef = useRef(1);
+  useEffect(() => { editorZoomRef.current = editorZoom; }, [editorZoom]);
   const [myPlayerId, setMyPlayerId] = useState<number>(1);
   const [game, setGame] = useState<GameState>(() => makeHostGame("玩家", MAPS[0].id));
   const [renderFrame, setRenderFrame] = useState<RenderFrame>(() => ({
@@ -2467,19 +2470,6 @@ export default function Home() {
     editorPaintingRef.current.active = false;
   }
 
-  function onEditorWheel(ev: WheelEvent) {
-    // Ctrl + wheel zooms the canvas.
-    if (ev.ctrlKey || ev.metaKey) {
-      ev.preventDefault();
-      const delta = ev.deltaY < 0 ? 1 : -1;
-      setEditorZoom((prev) => Math.max(0.2, Math.min(4, prev + delta * 0.15)));
-      return;
-    }
-    // Plain wheel pans the canvas.
-    ev.preventDefault();
-    setEditorPan((prev) => ({ x: prev.x - ev.deltaX / editorZoom, y: prev.y - ev.deltaY / editorZoom }));
-  }
-
   // Delete key clears the held tile.
   useEffect(() => {
     if (!editorOpen) return;
@@ -2495,13 +2485,32 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, [editorOpen, editorSelectedTile]);
 
+  // Attach a non-passive wheel listener so Ctrl+wheel can preventDefault and
+  // stop the browser from zooming the page. React's onWheel is passive.
+  useEffect(() => {
+    const el = editorViewportRef.current;
+    if (!el || !editorOpen) return;
+    const handler = (ev: WheelEvent) => {
+      if (ev.ctrlKey || ev.metaKey) {
+        ev.preventDefault();
+        const delta = ev.deltaY < 0 ? 1 : -1;
+        setEditorZoom((prev) => Math.max(0.2, Math.min(4, prev + delta * 0.15)));
+        return;
+      }
+      ev.preventDefault();
+      setEditorPan((prev) => ({ x: prev.x - ev.deltaX / editorZoomRef.current, y: prev.y - ev.deltaY / editorZoomRef.current }));
+    };
+    el.addEventListener("wheel", handler, { passive: false });
+    return () => el.removeEventListener("wheel", handler);
+  }, [editorOpen]);
+
   function renderEditorTile(tile: EditorTileId) {
     if (tile === 1) {
-      // spawn anchor: green flag
+      // spawn anchor: green flag, contained inside the cell (relative parent)
       return (
-        <div className="h-full w-full bg-emerald-500/15">
-          <div className="mx-auto h-[60%] w-[8%] bg-emerald-400" style={{ marginTop: "20%" }} />
-          <div className="absolute" style={{ left: "55%", top: "20%", width: "40%", height: "30%", background: "#34d399" }} />
+        <div className="relative h-full w-full overflow-hidden bg-emerald-500/15">
+          <div className="absolute bg-emerald-400" style={{ left: "20%", top: "15%", width: "8%", height: "70%" }} />
+          <div className="absolute" style={{ left: "28%", top: "15%", width: "45%", height: "35%", background: "#34d399" }} />
         </div>
       );
     }
@@ -2789,7 +2798,6 @@ export default function Home() {
             <div className="relative flex-1 overflow-hidden bg-zinc-900">
               <div
                 ref={editorViewportRef}
-                onWheel={onEditorWheel}
                 onMouseDown={onEditorMouseDown}
                 onMouseMove={onEditorMouseMove}
                 onMouseUp={onEditorMouseUp}
