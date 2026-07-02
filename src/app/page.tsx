@@ -1530,6 +1530,9 @@ export default function Home() {
   const editorPanDragRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   // Left-mouse paint drag: track whether we're currently painting (placing/clearing).
   const editorPaintingRef = useRef<{ active: boolean }>({ active: false });
+  // Last cell painted during the current drag, so fast mouse moves can be
+  // interpolated (Bresenham line) instead of leaving gaps.
+  const editorLastCellRef = useRef<{ gx: number; gy: number } | null>(null);
   // Mirror editorZoom for use inside the non-passive wheel listener closure.
   const editorZoomRef = useRef(1);
   useEffect(() => { editorZoomRef.current = editorZoom; }, [editorZoom]);
@@ -2422,21 +2425,54 @@ export default function Home() {
     };
   }
 
-  function paintCellAt(clientX: number, clientY: number) {
-    const { x, y } = editorWorldCoords(clientX, clientY);
-    const gx = Math.floor(x / EDITOR_CELL);
-    const gy = Math.floor(y / EDITOR_CELL);
-    if (gx < 0 || gy < 0 || gx >= EDITOR_GRID || gy >= EDITOR_GRID) return;
-    const key = `${gx},${gy}`;
+  function paintCells(cells: { gx: number; gy: number }[]) {
+    if (cells.length === 0) return;
     setEditorTiles((prev) => {
       const next = { ...prev };
-      if (editorSelectedTile === null) {
-        delete next[key];
-      } else {
-        next[key] = editorSelectedTile;
+      for (const { gx, gy } of cells) {
+        if (gx < 0 || gy < 0 || gx >= EDITOR_GRID || gy >= EDITOR_GRID) continue;
+        const key = `${gx},${gy}`;
+        if (editorSelectedTile === null) {
+          delete next[key];
+        } else {
+          next[key] = editorSelectedTile;
+        }
       }
       return next;
     });
+  }
+
+  // Bresenham line between two cells so fast drags don't leave gaps.
+  function lineCells(a: { gx: number; gy: number }, b: { gx: number; gy: number }): { gx: number; gy: number }[] {
+    const cells: { gx: number; gy: number }[] = [];
+    let x0 = a.gx, y0 = a.gy;
+    const x1 = b.gx, y1 = b.gy;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+    for (;;) {
+      cells.push({ gx: x0, gy: y0 });
+      if (x0 === x1 && y0 === y1) break;
+      const e2 = 2 * err;
+      if (e2 > -dy) { err -= dy; x0 += sx; }
+      if (e2 < dx) { err += dx; y0 += sy; }
+    }
+    return cells;
+  }
+
+  function paintAtClient(clientX: number, clientY: number) {
+    const { x, y } = editorWorldCoords(clientX, clientY);
+    const gx = Math.floor(x / EDITOR_CELL);
+    const gy = Math.floor(y / EDITOR_CELL);
+    const last = editorLastCellRef.current;
+    if (last && (last.gx !== gx || last.gy !== gy)) {
+      paintCells(lineCells(last, { gx, gy }));
+    } else {
+      paintCells([{ gx, gy }]);
+    }
+    editorLastCellRef.current = { gx, gy };
   }
 
   function onEditorMouseDown(ev: MouseEvent<HTMLDivElement>) {
@@ -2449,7 +2485,8 @@ export default function Home() {
     if (ev.button !== 0) return;
     // Left click: paint the cell under the cursor and begin a drag-paint.
     editorPaintingRef.current.active = true;
-    paintCellAt(ev.clientX, ev.clientY);
+    editorLastCellRef.current = null;
+    paintAtClient(ev.clientX, ev.clientY);
   }
 
   function onEditorMouseMove(ev: MouseEvent<HTMLDivElement>) {
@@ -2463,7 +2500,7 @@ export default function Home() {
       return;
     }
     if (editorPaintingRef.current.active) {
-      paintCellAt(ev.clientX, ev.clientY);
+      paintAtClient(ev.clientX, ev.clientY);
     }
   }
 
@@ -2473,6 +2510,7 @@ export default function Home() {
       return;
     }
     editorPaintingRef.current.active = false;
+    editorLastCellRef.current = null;
   }
 
   // Delete key clears the held tile.

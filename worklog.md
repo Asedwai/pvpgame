@@ -486,3 +486,24 @@ Stage Summary:
 - 滚轮平移：向下滚看下方内容，用 +=。
 - 两者方向相反，符合各自直觉。
 - lint 干净，编译通过。
+
+---
+Task ID: 25
+Agent: Z.ai Code (main)
+Task: 修复 BUG：按住方块平移鼠标速度过快时中间会断开。
+
+Work Log:
+- 根因：`paintCellAt` 只绘制当前鼠标所在格子，鼠标快速移动时 mousemove 事件采样间隔大，中间格子未被绘制，导致线条断开。
+- 修复（src/app/page.tsx）：
+  - 新增 `editorLastCellRef` 记录上一次绘制的格子。
+  - 新增 `lineCells(a, b)` 用 Bresenham 算法生成两格之间的所有格子。
+  - 新增 `paintCells(cells)` 批量设置/删除多个格子。
+  - `paintAtClient`：若有 last cell 且与当前不同，用 `lineCells` 生成中间所有格子批量绘制；否则只绘当前格。更新 lastCellRef。
+  - `onEditorMouseDown`：开始拖拽时 `editorLastCellRef = null`。
+  - `onEditorMouseUp`：结束拖拽时 `editorLastCellRef = null`。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 拖拽绘制用 Bresenham 线段插值，快速移动不再断开。
+- 新增 editorLastCellRef + lineCells + paintCells。
+- lint 干净，编译通过。
