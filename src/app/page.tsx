@@ -1246,8 +1246,11 @@ function resolvePlayerCollisions(
         const topWasAbove = prevTop.y + PLAYER_H <= prevBottom.y + 4;
         const bottomWasBelow = prevBottom.y >= prevTop.y + PLAYER_H - 4;
 
-        // Stable stomp: when someone comes from above, keep it vertical-only.
-        if (topWasAbove && top.vy >= 0 && headPenetration <= 16) {
+        // Stable stomp: when the top player is landing on the bottom one from
+        // above. Skip this when the bottom player is jumping up into the top
+        // player (bottom.vy < 0) — that's a head-bump, handled below, and
+        // must not lift the top player onto the bottom player's head.
+        if (topWasAbove && top.vy >= 0 && bottom.vy >= 0 && headPenetration <= 16) {
           // Only place the top player above the bottom one if there's no
           // platform immediately above (else we'd push them through a wall).
           const newY = bottom.y - PLAYER_H - 0.01;

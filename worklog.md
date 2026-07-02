@@ -507,3 +507,18 @@ Stage Summary:
 - 拖拽绘制用 Bresenham 线段插值，快速移动不再断开。
 - 新增 editorLastCellRef + lineCells + paintCells。
 - lint 干净，编译通过。
+
+---
+Task ID: 26
+Agent: Z.ai Code (main)
+Task: 修复 BUG：P1 P2 上下堆叠，P2 跳跃时 P1 被顶到 P2 头上然后掉下来。
+
+Work Log:
+- 根因：stomp 分支（`topWasAbove && top.vy >= 0 && headPenetration <= 16`）在 P2 从下方上跳时也触发。P1 是 top 玩家，静止（vy=0≥0），`topWasAbove` 为 true（P1 之前在 P2 上方），headPenetration 因 P2 上跳产生重叠 → stomp 分支把 P1 提到 P2 上方（`top.y = bottom.y - PLAYER_H`，`top.onGround = true`）→ P1 站在 P2 头上 → P2 被推回后 P1 从 P2 头上掉下来。
+- 修复（src/app/page.tsx stomp 分支）：加 `bottom.vy >= 0` 条件。当 P2 向上跳（`bottom.vy < 0`）时跳过 stomp 分支，进入 head-bump 分支把 P2 推回，P1 不被顶起。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：stomp 分支未区分"top 从上方落下"和"bottom 从下方上跳"，P2 上跳时误把 P1 顶到 P2 头上。
+- 修复：stomp 分支加 `bottom.vy >= 0`，P2 上跳时走 head-bump 把 P2 推回，P1 不动。
+- lint 干净，编译通过。
