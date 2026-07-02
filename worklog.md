@@ -470,3 +470,19 @@ Stage Summary:
 - 根因：head-bump 分支的 center-line 条件导致 P2 跳过中心后走水平分离，P1 被推移。
 - 修复：head-bump 不再要求 bottomStillBelowCenter，P2 从下方上跳一律垂直推回，P1 不水平移动。
 - lint 干净，编译通过。
+
+---
+Task ID: 24
+Agent: Z.ai Code (main)
+Task: 修复 BUG：地图编辑中键拖拽平移方向反了。
+
+Work Log:
+- 根因：中键拖拽和滚轮平移用了同一方向（都 +=）。但两者直觉不同：滚轮向下滚=看下方内容（内容上移），中键拖拽=抓内容跟手（拖下内容下移看上方）。中键拖拽应反向。
+- 修复（src/app/page.tsx `onEditorMouseMove` 中键拖拽分支）：`panY -= (clientY - startY)/zoom`（原为 +=），内容跟手：拖拽向下→内容下移→看到上方内容。滚轮平移保持 += 不变。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 中键拖拽：抓内容跟手（拖下→内容下→看上方），用 -=。
+- 滚轮平移：向下滚看下方内容，用 +=。
+- 两者方向相反，符合各自直觉。
+- lint 干净，编译通过。

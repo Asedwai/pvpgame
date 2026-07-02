@@ -2456,8 +2456,10 @@ export default function Home() {
     // Middle-mouse pan takes priority over painting.
     const pan = editorPanDragRef.current;
     if (pan) {
-      // Drag direction matches content: drag down → content follows down.
-      setEditorPan({ x: pan.panX + (ev.clientX - pan.startX) / editorZoom, y: pan.panY + (ev.clientY - pan.startY) / editorZoom });
+      // Grab-and-drag: the content follows the cursor (drag down → content
+      // moves down → you see content above). This is the opposite of wheel
+      // pan, where scrolling down reveals lower content.
+      setEditorPan({ x: pan.panX - (ev.clientX - pan.startX) / editorZoom, y: pan.panY - (ev.clientY - pan.startY) / editorZoom });
       return;
     }
     if (editorPaintingRef.current.active) {
