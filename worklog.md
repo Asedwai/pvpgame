@@ -339,3 +339,26 @@ Stage Summary:
 - 世界容器 transform 含 -viewY，height 扩展到地图实际底部；localSelf screenY 减去 viewY。
 - host/guest 双向支持，重生 snap、移动平滑。
 - lint 干净，编译通过。
+
+---
+Task ID: 17
+Agent: Z.ai Code (main)
+Task: 重构地图编辑模式：512×512 网格、20px 单位格、方块系统、缩放、导入导出 v3 地图码（前向兼容）。
+
+Work Log:
+- 新增 v3 地图码格式（前向兼容）：`{ v:3, name, cell:20, grid:512, tiles:[[gx,gy,typeId],...] }`。解码时忽略未知 typeId，未来加新方块类型旧码仍适用。
+- 方块系统（6 种，EditorTileId 1-6）：重生锚(旗帜,无碰撞)/砖头(实心)/上尖刺/下尖刺/左尖刺/右尖刺（4 向尖刺，等边三角形碰撞箱）。
+- 编解码：`encodeTileMapCode`/`decodeTileMapCode`（base64 URL-safe，去重+校验 gx/gy 范围 0-511）。
+- `buildArenaMapFromTileCode`：tiles→platforms/spikes/spawns；spawn 居中于格子底部，砖头占满格子，尖刺用 cell 尺寸三角形。
+- 编辑器状态重构：`editorTiles: Record<"gx,gy", EditorTileId>` + `editorSelectedTile` + `editorZoom` + `editorPan` + `editorCategory`（筛选）+ `editorPaintingRef`（拖拽放置）。
+- 交互：左键点击/拖拽放置方块（持有方块时替换格子，无方块时清空）；中键拖拽平移；Ctrl+滚轮缩放（0.2-4x）；Delete 取消选择；滚轮平移。
+- UI：全屏覆盖；顶部工具栏（地图名/导出/导入/清空/关闭）；右上角缩放比例+按钮（+/−/复位）；底部类别筛选+方块选择栏（带图标预览）；地图码 textarea。
+- 渲染：网格背景按 zoom 缩放；方块在 zoom-scaled world layer 中渲染（transform: translate+scale）。
+- 弃用 v2：`createRoom`/`mapFromState`/`makeHostGame` 改用 `decodeTileMapCode`/`buildArenaMapFromTileCode`。
+- `npx eslint src/app/page.tsx` → 0 error。dev server 编译通过（GET 200）。
+
+Stage Summary:
+- v3 地图码前向兼容：未来加新方块类型，旧码仍可解码（未知 id 被忽略）。
+- 编辑器：512×512×20px 网格，6 种方块，左键拖拽放置/清空，中键平移，Ctrl+滚轮缩放，Delete 取消，类别筛选。
+- 方块→ArenaMap 转换：砖头→平台，尖刺→4 向三角形陷阱，重生锚→出生点。
+- lint 干净，编译通过。

@@ -147,10 +147,29 @@ type Platform = { x: number; y: number; w: number; h: number };
 type SpawnPoint = { x: number; y: number };
 type SpikeDir = "up" | "down" | "left" | "right";
 type Spike = { x: number; y: number; size: number; dir: SpikeDir };
-type TileId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
-type TileEntry = [number, number, TileId];
+
+// ---- Tile-based map editor (v3 map code) ----
+// The map is a 512×512 grid of 20px cells. Each cell holds one tile type.
+// Tile type ids are stable: adding new tile types later keeps old codes valid
+// (unknown ids are ignored on decode).
+//   1 = spawn anchor (green flag, no collision)
+//   2 = brick (solid platform, fills the cell)
+//   3 = up spike    (triangle, base on the cell's BOTTOM edge)
+//   4 = down spike  (triangle, base on the cell's TOP edge)
+//   5 = left spike  (triangle, base on the cell's RIGHT edge)
+//   6 = right spike (triangle, base on the cell's LEFT edge)
+type EditorTileId = 1 | 2 | 3 | 4 | 5 | 6;
+type TileCell = [number, number, EditorTileId];
+type TileMapCodePayload = {
+  v: 3;
+  name?: string;
+  cell: number;
+  grid: number;
+  tiles: TileCell[];
+};
+
+type TileEntry = [number, number, number];
 type MapCodePayload = { v: 1; name?: string; tiles: TileEntry[] };
-// v2 map code: rectangular platforms + spawn points (drawn in the editor).
 type RectEntry = [number, number, number, number];
 type SpawnEntry = [number, number];
 type RectMapCodePayload = { v: 2; name?: string; rects: RectEntry[]; spawns: SpawnEntry[] };
@@ -511,6 +530,101 @@ function buildArenaMapFromCode(code: string): ArenaMap | null {
   };
 }
 
+// ---- v3 tile map code ----
+const EDITOR_CELL = 20;
+const EDITOR_GRID = 512;
+
+const TILE_BLOCKS: { id: EditorTileId; name: string; category: string }[] = [
+  { id: 1, name: "重生锚", category: "旗帜" },
+  { id: 2, name: "砖头", category: "障碍物" },
+  { id: 3, name: "上尖刺", category: "陷阱" },
+  { id: 4, name: "下尖刺", category: "陷阱" },
+  { id: 5, name: "左尖刺", category: "陷阱" },
+  { id: 6, name: "右尖刺", category: "陷阱" },
+];
+
+function encodeTileMapCode(payload: TileMapCodePayload): string {
+  const json = JSON.stringify(payload);
+  const utf8 = new TextEncoder().encode(json);
+  let raw = "";
+  for (const byte of utf8) raw += String.fromCharCode(byte);
+  return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function decodeTileMapCode(code: string): TileMapCodePayload | null {
+  const trimmed = code.trim();
+  if (!trimmed) return null;
+  try {
+    const normalized = trimmed.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const raw = atob(padded);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<TileMapCodePayload>;
+    if (parsed.v !== 3 || !Array.isArray(parsed.tiles)) return null;
+    const cell = typeof parsed.cell === "number" && parsed.cell > 0 ? parsed.cell : EDITOR_CELL;
+    const grid = typeof parsed.grid === "number" && parsed.grid > 0 ? parsed.grid : EDITOR_GRID;
+    // Deduplicate by cell coordinate, keep last write; ignore unknown tile ids
+    // so old codes stay valid when new tile types are added later.
+    const unique = new Map<string, EditorTileId>();
+    for (const row of parsed.tiles) {
+      if (!Array.isArray(row) || row.length !== 3) continue;
+      const [gx, gy, id] = row;
+      if (!Number.isInteger(gx) || !Number.isInteger(gy) || !Number.isInteger(id)) continue;
+      if (gx < 0 || gy < 0 || gx >= grid || gy >= grid) continue;
+      if (id < 1 || id > 6) continue;
+      unique.set(`${gx},${gy}`, id as EditorTileId);
+    }
+    const tiles: TileCell[] = [...unique.entries()].map(([k, id]) => {
+      const [sx, sy] = k.split(",");
+      return [Number(sx), Number(sy), id] as TileCell;
+    });
+    return { v: 3, name: typeof parsed.name === "string" ? parsed.name.slice(0, 24) : undefined, cell, grid, tiles };
+  } catch {
+    return null;
+  }
+}
+
+function buildArenaMapFromTileCode(code: string): ArenaMap | null {
+  const payload = decodeTileMapCode(code);
+  if (!payload) return null;
+  const cell = payload.cell;
+  const platforms: Platform[] = [];
+  const spikes: Spike[] = [];
+  const spawns: SpawnPoint[] = [];
+  for (const [gx, gy, id] of payload.tiles) {
+    const x = gx * cell;
+    const y = gy * cell;
+    if (id === 1) {
+      spawns.push({ x: x + (cell - PLAYER_W) / 2, y: y + cell - PLAYER_H });
+    } else if (id === 2) {
+      platforms.push({ x, y, w: cell, h: cell });
+    } else if (id === 3) {
+      spikes.push({ x, y, size: cell, dir: "up" });
+    } else if (id === 4) {
+      spikes.push({ x, y, size: cell, dir: "down" });
+    } else if (id === 5) {
+      spikes.push({ x, y, size: cell, dir: "left" });
+    } else if (id === 6) {
+      spikes.push({ x, y, size: cell, dir: "right" });
+    }
+  }
+  if (spawns.length === 0) {
+    spawns.push({ x: cell * 4 + (cell - PLAYER_W) / 2, y: cell * 20 - PLAYER_H });
+  }
+  const width = payload.grid * cell;
+  return {
+    id: "custom",
+    name: payload.name?.trim() ? `自定义:${payload.name.trim()}` : "自定义地图",
+    width,
+    wallLeft: true,
+    wallRight: true,
+    spawns,
+    platforms,
+    spikes,
+  };
+}
+
 function buildArenaMapFromRectCode(code: string): ArenaMap | null {
   const payload = decodeRectMapCode(code);
   if (!payload) return null;
@@ -534,7 +648,7 @@ function buildArenaMapFromRectCode(code: string): ArenaMap | null {
 
 function mapFromState(state: GameState): ArenaMap {
   if (!state.customMapCode) return getMapById(state.mapId);
-  return buildArenaMapFromRectCode(state.customMapCode) ?? getMapById(state.mapId);
+  return buildArenaMapFromTileCode(state.customMapCode) ?? getMapById(state.mapId);
 }
 
 type LobbyMessage =
@@ -620,7 +734,7 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
 }
 
 function makeHostGame(hostName: string, mapId: string, customMapCode: string | null = null): GameState {
-  const arena = customMapCode ? buildArenaMapFromRectCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
+  const arena = customMapCode ? buildArenaMapFromTileCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
   return {
     mapId,
     customMapCode,
@@ -1342,20 +1456,19 @@ export default function Home() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorMapName, setEditorMapName] = useState("我的地图");
   const [editorCodeInput, setEditorCodeInput] = useState("");
-  const [editorTool, setEditorTool] = useState<"platform" | "spawn" | "erase">("platform");
-  const [editorPlatforms, setEditorPlatforms] = useState<Platform[]>([
-    { x: 100, y: 450, w: 400, h: 20 },
-    { x: 600, y: 350, w: 200, h: 16 },
-    { x: 900, y: 250, w: 200, h: 16 },
-  ]);
-  const [editorSpawns, setEditorSpawns] = useState<SpawnPoint[]>([
-    { x: 150, y: 450 - PLAYER_H },
-    { x: 250, y: 450 - PLAYER_H },
-  ]);
-  const [editorDrag, setEditorDrag] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+  // editorTiles: cell-key "gx,gy" → tile id. Stored as a plain object for cheap updates.
+  const [editorTiles, setEditorTiles] = useState<Record<string, EditorTileId>>({
+    "5,22": 2, "6,22": 2, "7,22": 2, "8,22": 2, "9,22": 2,
+    "3,22": 1, "10,22": 1,
+  });
+  const [editorSelectedTile, setEditorSelectedTile] = useState<EditorTileId | null>(2);
+  const [editorCategory, setEditorCategory] = useState<string>("全部");
+  const [editorZoom, setEditorZoom] = useState(1);
   const [editorPan, setEditorPan] = useState({ x: 0, y: 0 });
   // Middle-mouse (wheel button) drag pans the editor canvas.
   const editorPanDragRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
+  // Left-mouse paint drag: track whether we're currently painting (placing/clearing).
+  const editorPaintingRef = useRef<{ active: boolean }>({ active: false });
   const [myPlayerId, setMyPlayerId] = useState<number>(1);
   const [game, setGame] = useState<GameState>(() => makeHostGame("玩家", MAPS[0].id));
   const [renderFrame, setRenderFrame] = useState<RenderFrame>(() => ({
@@ -2013,7 +2126,7 @@ export default function Home() {
     const hostName = nickname.trim().slice(0, 14) || "主机";
     const pickedMap = getMapById(selectedMapId);
     const trimmedCode = createMapCode.trim();
-    const customCode = trimmedCode ? (decodeRectMapCode(trimmedCode) ? trimmedCode : null) : null;
+    const customCode = trimmedCode ? (decodeTileMapCode(trimmedCode) ? trimmedCode : null) : null;
     if (trimmedCode && !customCode) {
       setStatus("地图码无效，请先修正再创建房间");
       return;
@@ -2201,38 +2314,65 @@ export default function Home() {
     [activeGame.players],
   );
   function exportEditorCode() {
-    const payload: RectMapCodePayload = {
-      v: 2,
+    const tiles: TileCell[] = Object.entries(editorTiles).map(([k, id]) => {
+      const [sx, sy] = k.split(",");
+      return [Number(sx), Number(sy), id] as TileCell;
+    });
+    const payload: TileMapCodePayload = {
+      v: 3,
       name: editorMapName.trim() || "我的地图",
-      rects: editorPlatforms.map((p) => [p.x, p.y, p.w, p.h] as RectEntry),
-      spawns: editorSpawns.map((s) => [s.x, s.y] as SpawnEntry),
+      cell: EDITOR_CELL,
+      grid: EDITOR_GRID,
+      tiles,
     };
-    const code = encodeRectMapCode(payload);
+    const code = encodeTileMapCode(payload);
     setEditorCodeInput(code);
     setCreateMapCode(code);
     setStatus("地图码已导出并填入创建房间输入框");
   }
 
   function importEditorCode() {
-    const parsed = decodeRectMapCode(editorCodeInput);
+    const parsed = decodeTileMapCode(editorCodeInput);
     if (!parsed) {
       setStatus("地图码无效，导入失败");
       return;
     }
-    setEditorPlatforms(parsed.rects.map(([x, y, w, h]) => ({ x, y, w, h })));
-    setEditorSpawns(parsed.spawns.map(([x, y]) => ({ x, y })));
+    const next: Record<string, EditorTileId> = {};
+    for (const [gx, gy, id] of parsed.tiles) {
+      next[`${gx},${gy}`] = id;
+    }
+    setEditorTiles(next);
     setEditorMapName(parsed.name?.trim() || "我的地图");
     setCreateMapCode(editorCodeInput.trim());
     setStatus("地图码导入成功");
   }
 
+  // Convert screen coords (within the viewport) to world coords, accounting
+  // for the current zoom and pan.
   function editorWorldCoords(clientX: number, clientY: number): { x: number; y: number } {
     const rect = editorViewportRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
     return {
-      x: editorPan.x + (clientX - rect.left),
-      y: editorPan.y + (clientY - rect.top),
+      x: (clientX - rect.left) / editorZoom + editorPan.x,
+      y: (clientY - rect.top) / editorZoom + editorPan.y,
     };
+  }
+
+  function paintCellAt(clientX: number, clientY: number) {
+    const { x, y } = editorWorldCoords(clientX, clientY);
+    const gx = Math.floor(x / EDITOR_CELL);
+    const gy = Math.floor(y / EDITOR_CELL);
+    if (gx < 0 || gy < 0 || gx >= EDITOR_GRID || gy >= EDITOR_GRID) return;
+    const key = `${gx},${gy}`;
+    setEditorTiles((prev) => {
+      const next = { ...prev };
+      if (editorSelectedTile === null) {
+        delete next[key];
+      } else {
+        next[key] = editorSelectedTile;
+      }
+      return next;
+    });
   }
 
   function onEditorMouseDown(ev: MouseEvent<HTMLDivElement>) {
@@ -2243,67 +2383,94 @@ export default function Home() {
       return;
     }
     if (ev.button !== 0) return;
-    const { x, y } = editorWorldCoords(ev.clientX, ev.clientY);
-    if (editorTool === "spawn") {
-      setEditorSpawns((prev) => [...prev, { x: x - PLAYER_W / 2, y: y - PLAYER_H }]);
-      return;
-    }
-    if (editorTool === "erase") {
-      // Remove the topmost platform/spawn under the cursor.
-      setEditorPlatforms((prev) => {
-        for (let i = prev.length - 1; i >= 0; i -= 1) {
-          const p = prev[i];
-          if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
-            return [...prev.slice(0, i), ...prev.slice(i + 1)];
-          }
-        }
-        return prev;
-      });
-      setEditorSpawns((prev) => prev.filter((s) => !(x >= s.x && x <= s.x + PLAYER_W && y >= s.y && y <= s.y + PLAYER_H)));
-      return;
-    }
-    // platform tool: begin a drag-rectangle.
-    setEditorDrag({ startX: x, startY: y, curX: x, curY: y });
+    // Left click: paint the cell under the cursor and begin a drag-paint.
+    editorPaintingRef.current.active = true;
+    paintCellAt(ev.clientX, ev.clientY);
   }
 
   function onEditorMouseMove(ev: MouseEvent<HTMLDivElement>) {
-    // Middle-mouse pan takes priority over drawing.
+    // Middle-mouse pan takes priority over painting.
     const pan = editorPanDragRef.current;
     if (pan) {
-      setEditorPan({ x: pan.panX + (ev.clientX - pan.startX), y: pan.panY + (ev.clientY - pan.startY) });
+      setEditorPan({ x: pan.panX - (ev.clientX - pan.startX) / editorZoom, y: pan.panY - (ev.clientY - pan.startY) / editorZoom });
       return;
     }
-    if (!editorDrag) return;
-    const { x, y } = editorWorldCoords(ev.clientX, ev.clientY);
-    setEditorDrag((prev) => (prev ? { ...prev, curX: x, curY: y } : null));
+    if (editorPaintingRef.current.active) {
+      paintCellAt(ev.clientX, ev.clientY);
+    }
   }
 
   function onEditorMouseUp(ev: MouseEvent<HTMLDivElement>) {
-    // Release middle-mouse pan.
     if (ev.button === 1) {
       editorPanDragRef.current = null;
       return;
     }
-    if (!editorDrag) return;
-    const { startX, startY, curX, curY } = editorDrag;
-    const x = Math.min(startX, curX);
-    const y = Math.min(startY, curY);
-    const w = Math.abs(curX - startX);
-    const h = Math.abs(curY - startY);
-    if (w >= 8 && h >= 8) {
-      setEditorPlatforms((prev) => [...prev, { x, y, w, h }]);
-    }
-    setEditorDrag(null);
+    editorPaintingRef.current.active = false;
   }
 
-  const dragRect: Platform | null = editorDrag
-    ? {
-        x: Math.min(editorDrag.startX, editorDrag.curX),
-        y: Math.min(editorDrag.startY, editorDrag.curY),
-        w: Math.abs(editorDrag.curX - editorDrag.startX),
-        h: Math.abs(editorDrag.curY - editorDrag.startY),
+  function onEditorWheel(ev: WheelEvent) {
+    // Ctrl + wheel zooms the canvas.
+    if (ev.ctrlKey || ev.metaKey) {
+      ev.preventDefault();
+      const delta = ev.deltaY < 0 ? 1 : -1;
+      setEditorZoom((prev) => Math.max(0.2, Math.min(4, prev + delta * 0.15)));
+      return;
+    }
+    // Plain wheel pans the canvas.
+    ev.preventDefault();
+    setEditorPan((prev) => ({ x: prev.x - ev.deltaX / editorZoom, y: prev.y - ev.deltaY / editorZoom }));
+  }
+
+  // Delete key clears the held tile.
+  useEffect(() => {
+    if (!editorOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.code === "Delete" || ev.code === "Backspace") {
+        if (editorSelectedTile !== null) {
+          ev.preventDefault();
+          setEditorSelectedTile(null);
+        }
       }
-    : null;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editorOpen, editorSelectedTile]);
+
+  function renderEditorTile(tile: EditorTileId) {
+    if (tile === 1) {
+      // spawn anchor: green flag
+      return (
+        <div className="h-full w-full bg-emerald-500/15">
+          <div className="mx-auto h-[60%] w-[8%] bg-emerald-400" style={{ marginTop: "20%" }} />
+          <div className="absolute" style={{ left: "55%", top: "20%", width: "40%", height: "30%", background: "#34d399" }} />
+        </div>
+      );
+    }
+    if (tile === 2) return <div className="h-full w-full bg-black" />;
+    if (tile === 3) return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(0% 100%,100% 100%,50% 0%)" }} />;
+    if (tile === 4) return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(0% 0%,100% 0%,50% 100%)" }} />;
+    if (tile === 5) return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(0% 0%,0% 100%,100% 50%)" }} />;
+    return <div className="h-full w-full bg-red-500" style={{ clipPath: "polygon(100% 0%,100% 100%,0% 50%)" }} />;
+  }
+
+  const editorTileEntries = useMemo(
+    () =>
+      Object.entries(editorTiles).map(([key, id]) => {
+        const [sx, sy] = key.split(",");
+        return { gx: Number(sx), gy: Number(sy), id };
+      }),
+    [editorTiles],
+  );
+
+  const editorCategories = useMemo(() => {
+    const set = new Set<string>(["全部"]);
+    for (const b of TILE_BLOCKS) set.add(b.category);
+    return [...set];
+  }, []);
+  const editorFilteredBlocks = useMemo(
+    () => (editorCategory === "全部" ? TILE_BLOCKS : TILE_BLOCKS.filter((b) => b.category === editorCategory)),
+    [editorCategory],
+  );
 
   function renderPlayerBody(pl: PlayerState, px: number, py: number) {
     // Keep the avatar shape and effects consistent for world-space and screen-space rendering.
@@ -2521,7 +2688,6 @@ export default function Home() {
           </section>
         )}
 
-        {role === "menu" && editorOpen ? null : null}
         {role === "menu" && editorOpen && (
           <div className="fixed inset-0 z-40 flex flex-col bg-zinc-950">
             {/* Top toolbar */}
@@ -2539,7 +2705,7 @@ export default function Home() {
                 导入地图码
               </Button>
               <Button
-                onClick={() => { setEditorPlatforms([]); setEditorSpawns([]); }}
+                onClick={() => setEditorTiles({})}
                 variant="secondary"
                 className="bg-zinc-700 text-zinc-100 hover:bg-zinc-600"
                 size="sm"
@@ -2547,8 +2713,8 @@ export default function Home() {
                 清空全部
               </Button>
               <span className="text-zinc-400">
-                左键拖拽画平台 · 中键（滑轮）拖拽平移 · 滚轮也可平移 ·
-                工具：{editorTool === "platform" ? "平台" : editorTool === "spawn" ? "出生点" : "橡皮"}
+                左键拖拽放置 · 中键拖拽平移 · Ctrl+滚轮缩放 · Delete 取消选择 ·
+                当前方块：{editorSelectedTile === null ? "无（清空模式）" : TILE_BLOCKS.find((b) => b.id === editorSelectedTile)?.name}
               </span>
               <Button
                 onClick={() => setEditorOpen(false)}
@@ -2564,70 +2730,97 @@ export default function Home() {
             <div className="relative flex-1 overflow-hidden bg-zinc-900">
               <div
                 ref={editorViewportRef}
-                onWheel={(ev) => {
-                  ev.preventDefault();
-                  setEditorPan((prev) => ({ x: prev.x + ev.deltaX, y: prev.y + ev.deltaY }));
-                }}
+                onWheel={onEditorWheel}
                 onMouseDown={onEditorMouseDown}
                 onMouseMove={onEditorMouseMove}
                 onMouseUp={onEditorMouseUp}
-                onMouseLeave={(ev) => { if (ev.button === 0) onEditorMouseUp(ev); }}
+                onMouseLeave={onEditorMouseUp}
                 className="absolute inset-0 cursor-crosshair"
                 style={{
                   backgroundImage:
-                    "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
-                  backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
-                  backgroundPosition: `${-editorPan.x}px ${-editorPan.y}px`,
+                    "linear-gradient(to right, rgba(255,255,255,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.10) 1px, transparent 1px)",
+                  backgroundSize: `${EDITOR_CELL * editorZoom}px ${EDITOR_CELL * editorZoom}px`,
+                  backgroundPosition: `${-editorPan.x * editorZoom}px ${-editorPan.y * editorZoom}px`,
                 }}
               >
-                {/* Existing platforms */}
-                {editorPlatforms.map((p, idx) => (
-                  <div
-                    key={`p-${idx}`}
-                    className="absolute bg-zinc-700"
-                    style={{ left: p.x - editorPan.x, top: p.y - editorPan.y, width: p.w, height: p.h }}
-                  />
-                ))}
-                {/* Spawn points */}
-                {editorSpawns.map((s, idx) => (
-                  <div
-                    key={`s-${idx}`}
-                    className="absolute rounded-sm border border-emerald-400 bg-emerald-500/30"
-                    style={{ left: s.x - editorPan.x, top: s.y - editorPan.y, width: PLAYER_W, height: PLAYER_H }}
-                  >
-                    <div className="mx-auto mt-2 h-5 w-1.5 bg-emerald-400" />
-                  </div>
-                ))}
-                {/* Drag preview rectangle */}
-                {dragRect && (
-                  <div
-                    className="absolute border-2 border-amber-400 bg-amber-400/20"
-                    style={{ left: dragRect.x - editorPan.x, top: dragRect.y - editorPan.y, width: dragRect.w, height: dragRect.h }}
-                  />
-                )}
+                {/* Tiles (rendered in a zoom-scaled world layer) */}
+                <div
+                  className="absolute left-0 top-0 origin-top-left"
+                  style={{
+                    width: `${EDITOR_GRID * EDITOR_CELL}px`,
+                    height: `${EDITOR_GRID * EDITOR_CELL}px`,
+                    transform: `translate(${-editorPan.x * editorZoom}px, ${-editorPan.y * editorZoom}px) scale(${editorZoom})`,
+                  }}
+                >
+                  {editorTileEntries.map((cell) => (
+                    <div
+                      key={`${cell.gx}-${cell.gy}`}
+                      className="absolute"
+                      style={{ left: cell.gx * EDITOR_CELL, top: cell.gy * EDITOR_CELL, width: EDITOR_CELL, height: EDITOR_CELL }}
+                    >
+                      {renderEditorTile(cell.id)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Zoom controls (top-right) */}
+              <div className="absolute right-3 top-3 flex flex-col gap-1 rounded-md border border-zinc-700 bg-zinc-950/90 p-1 text-xs text-zinc-200 backdrop-blur">
+                <div className="px-2 py-1 text-center font-mono">{Math.round(editorZoom * 100)}%</div>
+                <button
+                  onClick={() => setEditorZoom((z) => Math.min(4, z + 0.2))}
+                  className="rounded px-3 py-1 text-lg leading-none hover:bg-zinc-800"
+                  aria-label="放大"
+                >
+                  +
+                </button>
+                <button
+                  onClick={() => setEditorZoom((z) => Math.max(0.2, z - 0.2))}
+                  className="rounded px-3 py-1 text-lg leading-none hover:bg-zinc-800"
+                  aria-label="缩小"
+                >
+                  −
+                </button>
+                <button
+                  onClick={() => { setEditorZoom(1); setEditorPan({ x: 0, y: 0 }); }}
+                  className="rounded px-2 py-1 text-[10px] hover:bg-zinc-800"
+                >
+                  复位
+                </button>
               </div>
             </div>
 
-            {/* Bottom tool selector */}
+            {/* Bottom: category filter + tile selector */}
             <div className="border-t border-zinc-800 bg-zinc-950 px-4 py-2">
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {([
-                  { id: "platform", name: "平台" },
-                  { id: "spawn", name: "出生点" },
-                  { id: "erase", name: "橡皮" },
-                ] as const).map((tool) => (
+              <div className="mb-2 flex items-center gap-2 text-xs text-zinc-400">
+                <span>筛选：</span>
+                {editorCategories.map((cat) => (
                   <button
-                    key={tool.id}
-                    onClick={() => setEditorTool(tool.id)}
-                    className={`min-w-[90px] whitespace-nowrap rounded-md px-3 py-2 text-xs transition-colors ${editorTool === tool.id ? "bg-amber-500 text-zinc-950" : "bg-zinc-800 text-zinc-100 hover:bg-zinc-700"}`}
+                    key={cat}
+                    onClick={() => setEditorCategory(cat)}
+                    className={`rounded px-2 py-1 transition-colors ${editorCategory === cat ? "bg-amber-500 text-zinc-950" : "bg-zinc-800 text-zinc-100 hover:bg-zinc-700"}`}
                   >
-                    {tool.name}
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {editorFilteredBlocks.map((blk) => (
+                  <button
+                    key={blk.id}
+                    onClick={() => setEditorSelectedTile((prev) => (prev === blk.id ? null : blk.id))}
+                    className={`flex min-w-[80px] flex-col items-center gap-1 rounded-md px-3 py-2 text-xs transition-colors ${editorSelectedTile === blk.id ? "bg-amber-500 text-zinc-950" : "bg-zinc-800 text-zinc-100 hover:bg-zinc-700"}`}
+                  >
+                    <div className="h-6 w-6 overflow-hidden rounded-sm border border-zinc-600">
+                      {renderEditorTile(blk.id)}
+                    </div>
+                    {blk.name}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Map code textarea (collapsible bottom) */}
+            {/* Map code textarea */}
             <Textarea
               value={editorCodeInput}
               onChange={(e) => setEditorCodeInput(e.target.value)}
