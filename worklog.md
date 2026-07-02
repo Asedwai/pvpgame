@@ -398,3 +398,23 @@ Stage Summary:
 - 阻挡检测扩展：地图边界墙 + 玩家搭建的垂直平台墙。
 - 新增 blockedByPlatform helper 检测水平移动是否会进入平台。
 - lint 干净，编译通过。
+
+---
+Task ID: 20
+Agent: Z.ai Code (main)
+Task: 修复 BUG：P1 P2 上下紧挨垂直墙壁并排（上下堆叠），同时跳跃时 P1 被推到墙壁上方。
+
+Work Log:
+- 用户澄清：P1 P2 是上下堆叠（P1 在 P2 正上方），紧贴垂直墙壁，不是左右并排。
+- 根因：`resolvePlayerCollisions` 中 stomp 分支（`topWasAbove && top.vy>=0`）和 nearVerticalStack 的 `top.vy>0` 分支、restingStack 分支都会把 top 玩家向上移（`top.y -= fixY` 或 `top.y = bottom.y - PLAYER_H`）。若 top 玩家上方有平台/墙顶，这些垂直分离会把 top 推过墙顶（updatePlayerPhysics 已跑完，墙碰撞只检测水平方向）。
+- 修复（src/app/page.tsx）：
+  - 新增 `blockedByPlatformAt(player, map, dx)`：检测玩家在指定位置是否与某平台重叠（AABB，y 方向 1px 容差）。
+  - `blockedByPlatform` 改为调用 `blockedByPlatformAt`。
+  - stomp 分支、`top.vy>0` 分支、restingStack 分支：在把 top 玩家向上移之前，先 `blockedByPlatformAt({...top, y: newY}, map, 0)` 检查新位置是否与平台重叠，若重叠则不移动（避免穿墙）。
+- `npx eslint src/app/page.tsx` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：垂直分离把 top 玩家向上推过墙顶（平台碰撞不在 resolvePlayerCollisions 内检测）。
+- 修复：所有把 top 玩家向上移的分支先检查新位置是否与平台重叠，重叠则不移动。
+- 新增 blockedByPlatformAt helper。
+- lint 干净，编译通过。

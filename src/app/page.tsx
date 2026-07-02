@@ -1168,6 +1168,12 @@ function resolveDashCollisions(players: PlayerState[]) {
 // pinned against a wall isn't pushed into it and then vertically squeezed
 // through the wall's top.
 function blockedByPlatform(player: PlayerState, map: ArenaMap, dx: number): boolean {
+  return blockedByPlatformAt({ ...player, x: player.x + dx }, map, 0);
+}
+
+// Whether a player at the given state overlaps any platform. `dx` is an extra
+// horizontal offset applied for the check (0 = use the player's own x).
+function blockedByPlatformAt(player: PlayerState, map: ArenaMap, dx: number): boolean {
   const nx = player.x + dx;
   const left = nx;
   const right = nx + PLAYER_W;
@@ -1242,10 +1248,15 @@ function resolvePlayerCollisions(
 
         // Stable stomp: when someone comes from above, keep it vertical-only.
         if (topWasAbove && top.vy >= 0 && headPenetration <= 16) {
-          top.y = bottom.y - PLAYER_H - 0.01;
-          top.vy = 0;
-          top.onGround = true;
-          changed = true;
+          // Only place the top player above the bottom one if there's no
+          // platform immediately above (else we'd push them through a wall).
+          const newY = bottom.y - PLAYER_H - 0.01;
+          if (!blockedByPlatformAt({ ...top, y: newY }, map, 0)) {
+            top.y = newY;
+            top.vy = 0;
+            top.onGround = true;
+            changed = true;
+          }
           continue;
         }
 
@@ -1266,10 +1277,14 @@ function resolvePlayerCollisions(
         if (nearVerticalStack) {
           // In tight vertical stacks, do not force the upper player upward (causes squeeze-launch bugs).
           if (top.vy > 0) {
-            top.y -= fixY + 0.01;
-            top.vy = 0;
-            top.onGround = true;
-            changed = true;
+            const newY = top.y - (fixY + 0.01);
+            // Don't push the top player up into a platform/wall above.
+            if (!blockedByPlatformAt({ ...top, y: newY }, map, 0)) {
+              top.y = newY;
+              top.vy = 0;
+              top.onGround = true;
+              changed = true;
+            }
             continue;
           }
           if (bottom.vy < 0) {
@@ -1282,10 +1297,13 @@ function resolvePlayerCollisions(
           // keep the relation vertical-only so the lower player cannot side-push the upper one.
           const restingStack = Math.abs(top.vy) < 20 && Math.abs(bottom.vy) < 20;
           if (restingStack && top.y + PLAYER_H > bottom.y) {
-            top.y = bottom.y - PLAYER_H - 0.01;
-            if (top.vy > 0) top.vy = 0;
-            top.onGround = true;
-            changed = true;
+            const newY = bottom.y - PLAYER_H - 0.01;
+            if (!blockedByPlatformAt({ ...top, y: newY }, map, 0)) {
+              top.y = newY;
+              if (top.vy > 0) top.vy = 0;
+              top.onGround = true;
+              changed = true;
+            }
             continue;
           }
         }
