@@ -596,7 +596,10 @@ function buildArenaMapFromTileCode(code: string): ArenaMap | null {
     const x = gx * cell;
     const y = gy * cell;
     if (id === 1) {
-      spawns.push({ x: x + (cell - PLAYER_W) / 2, y: y + cell - PLAYER_H });
+      // Spawn centered on the flag cell so the player appears at the flag
+      // (not floating above it). The player is taller than a cell, so we
+      // center the player body on the cell center.
+      spawns.push({ x: x + (cell - PLAYER_W) / 2, y: y + cell / 2 - PLAYER_H / 2 });
     } else if (id === 2) {
       platforms.push({ x, y, w: cell, h: cell });
     } else if (id === 3) {
@@ -1521,10 +1524,8 @@ export default function Home() {
   const [editorMapName, setEditorMapName] = useState("我的地图");
   const [editorCodeInput, setEditorCodeInput] = useState("");
   // editorTiles: cell-key "gx,gy" → tile id. Stored as a plain object for cheap updates.
-  const [editorTiles, setEditorTiles] = useState<Record<string, EditorTileId>>({
-    "5,22": 2, "6,22": 2, "7,22": 2, "8,22": 2, "9,22": 2,
-    "3,22": 1, "10,22": 1,
-  });
+  // Starts empty — the editor opens to a blank map.
+  const [editorTiles, setEditorTiles] = useState<Record<string, EditorTileId>>({});
   const [editorSelectedTile, setEditorSelectedTile] = useState<EditorTileId | null>(2);
   const [editorCategory, setEditorCategory] = useState<string>("全部");
   const [editorZoom, setEditorZoom] = useState(1);
@@ -2516,6 +2517,21 @@ export default function Home() {
     editorLastCellRef.current = null;
   }
 
+  // Global mouseup catches middle-button releases that happen outside the
+  // viewport (otherwise the pan drag would stick and follow the cursor).
+  useEffect(() => {
+    if (!editorOpen) return;
+    const onUp = (ev: MouseEvent) => {
+      if (ev.button === 1) editorPanDragRef.current = null;
+      if (ev.button === 0) {
+        editorPaintingRef.current.active = false;
+        editorLastCellRef.current = null;
+      }
+    };
+    window.addEventListener("mouseup", onUp);
+    return () => window.removeEventListener("mouseup", onUp);
+  }, [editorOpen]);
+
   // Delete key clears the held tile.
   useEffect(() => {
     if (!editorOpen) return;
@@ -2849,22 +2865,24 @@ export default function Home() {
                 onMouseDown={onEditorMouseDown}
                 onMouseMove={onEditorMouseMove}
                 onMouseUp={onEditorMouseUp}
-                onMouseLeave={onEditorMouseUp}
-                className="absolute inset-0 cursor-crosshair"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(to right, rgba(255,255,255,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.10) 1px, transparent 1px)",
-                  backgroundSize: `${EDITOR_CELL * editorZoom}px ${EDITOR_CELL * editorZoom}px`,
-                  backgroundPosition: `${-editorPan.x * editorZoom}px ${-editorPan.y * editorZoom}px`,
+                onMouseLeave={() => {
+                  editorPanDragRef.current = null;
+                  editorPaintingRef.current.active = false;
+                  editorLastCellRef.current = null;
                 }}
+                className="absolute inset-0 cursor-crosshair bg-zinc-900"
               >
-                {/* Tiles (rendered in a zoom-scaled world layer) */}
+                {/* Tiles + grid (rendered in a zoom-scaled world layer, clipped
+                    to the 512×512 map area so no grid shows outside the map) */}
                 <div
-                  className="absolute left-0 top-0 origin-top-left"
+                  className="absolute left-0 top-0 origin-top-left overflow-hidden border-2 border-zinc-600"
                   style={{
                     width: `${EDITOR_GRID * EDITOR_CELL}px`,
                     height: `${EDITOR_GRID * EDITOR_CELL}px`,
                     transform: `translate(${-editorPan.x * editorZoom}px, ${-editorPan.y * editorZoom}px) scale(${editorZoom})`,
+                    backgroundImage:
+                      "linear-gradient(to right, rgba(255,255,255,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.10) 1px, transparent 1px)",
+                    backgroundSize: `${EDITOR_CELL}px ${EDITOR_CELL}px`,
                   }}
                 >
                   {editorTileEntries.map((cell) => (

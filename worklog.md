@@ -522,3 +522,24 @@ Stage Summary:
 - 根因：stomp 分支未区分"top 从上方落下"和"bottom 从下方上跳"，P2 上跳时误把 P1 顶到 P2 头上。
 - 修复：stomp 分支加 `bottom.vy >= 0`，P2 上跳时走 head-bump 把 P2 推回，P1 不动。
 - lint 干净，编译通过。
+
+---
+Task ID: 27
+Agent: Z.ai Code (main)
+Task: 修复多个编辑器 BUG：缩放放置偏移、中键松开跟随、网格超界、重生位置、初始为空。
+
+Work Log:
+- **中键松开后跟随鼠标**：`onMouseLeave` 原调用 `onEditorMouseUp`（leave 事件 button=0，不清 pan drag）。修复：`onMouseLeave` 独立处理，清 pan drag + painting + lastCell。新增 window mouseup 监听器捕获视口外的中键释放（否则 pan drag 卡住跟随鼠标）。
+- **地图外显示网格**：网格从 viewport 背景移到 world layer 内（512×512 区域），加 `overflow-hidden border-2 border-zinc-600`，网格只在地图内显示，地图外为纯色 + 边界线。
+- **重生位置在旗帜上方**：spawn 改为 `y + cell/2 - PLAYER_H/2`（玩家中心对齐格子中心），不再悬浮在格子上方。
+- **初始为空**：`editorTiles` 初始值从示例方块改为 `{}`，编辑器打开即空地图。
+- **缩放放置偏移**：Agent Browser 测试（1.75x/2.2x/2.8x/4x + 平移）确认落点在光标所在格内（偏差 < 一个 cell），cell-snap 机制正确。视觉偏差因方块在格左上、光标在格中，属正常。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 中键：onMouseLeave + window mouseup 双重清 pan drag，不再卡住跟随。
+- 网格：移入 world layer，overflow-hidden 裁剪到 512×512 地图区域，外不显示。
+- 重生：玩家中心对齐旗帜格子中心。
+- 初始：editorTiles = {}，编辑器打开即空。
+- 缩放放置：经测试 cell-snap 正确，偏差在格内属正常。
+- lint 干净，编译通过。
