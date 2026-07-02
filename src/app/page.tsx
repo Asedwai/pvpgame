@@ -1278,14 +1278,37 @@ function resolvePlayerCollisions(
           Math.abs(prevCenterA - prevCenterB) > 0.1
             ? prevCenterA <= prevCenterB
             : a.x + PLAYER_W / 2 <= b.x + PLAYER_W / 2;
+        // If a player is blocked by a side wall, push only the other player
+        // (double distance) so we never fall back to vertical separation that
+        // could launch a player through the wall's top.
+        const aBlockedLeft = map.wallLeft && a.x <= 0.01;
+        const aBlockedRight = map.wallRight && a.x >= map.width - PLAYER_W - 0.01;
+        const bBlockedLeft = map.wallLeft && b.x <= 0.01;
+        const bBlockedRight = map.wallRight && b.x >= map.width - PLAYER_W - 0.01;
         if (aLeftOfB) {
-          a.x -= sep;
-          b.x += sep;
+          const aCanMove = !aBlockedLeft;
+          const bCanMove = !bBlockedRight;
+          if (aCanMove && bCanMove) {
+            a.x -= sep;
+            b.x += sep;
+          } else if (bCanMove) {
+            b.x += sep * 2;
+          } else if (aCanMove) {
+            a.x -= sep * 2;
+          }
           if (a.vx > 0) a.vx = 0;
           if (b.vx < 0) b.vx = 0;
         } else {
-          a.x += sep;
-          b.x -= sep;
+          const aCanMove = !aBlockedRight;
+          const bCanMove = !bBlockedLeft;
+          if (aCanMove && bCanMove) {
+            a.x += sep;
+            b.x -= sep;
+          } else if (bCanMove) {
+            b.x -= sep * 2;
+          } else if (aCanMove) {
+            a.x += sep * 2;
+          }
           if (a.vx < 0) a.vx = 0;
           if (b.vx > 0) b.vx = 0;
         }

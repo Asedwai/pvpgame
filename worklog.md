@@ -362,3 +362,21 @@ Stage Summary:
 - 编辑器：512×512×20px 网格，6 种方块，左键拖拽放置/清空，中键平移，Ctrl+滚轮缩放，Delete 取消，类别筛选。
 - 方块→ArenaMap 转换：砖头→平台，尖刺→4 向三角形陷阱，重生锚→出生点。
 - lint 干净，编译通过。
+
+---
+Task ID: 18
+Agent: Z.ai Code (main)
+Task: 修复 BUG：两玩家紧贴墙壁并排同时跳跃，其中一人被挤到墙壁上方。
+
+Work Log:
+- 根因分析：`resolvePlayerCollisions` 默认水平分离分支把两玩家向两侧推，但若一方被侧墙阻挡（wallLeft/wallRight），x 被 clamp 后仍与对方重叠。下一轮 pass 中垂直分离逻辑可能触发，把玩家向上推过墙顶（updatePlayerPhysics 已跑完，墙碰撞只检测水平方向，无法捕捉已上移的玩家）。
+- 修复（src/app/page.tsx `resolvePlayerCollisions` 默认水平分离分支）：
+  - 检测每个玩家是否被侧墙阻挡（`aBlockedLeft = map.wallLeft && a.x <= 0.01` 等）。
+  - 若一方被墙阻挡无法水平移动，则只推另一方（双倍距离 `sep*2`），确保重叠被完全解决，不依赖后续垂直分离。
+  - 两方都可移动时正常各推一半；两方都被阻挡时不动（极端情况）。
+- `npx eslint src/app/page.tsx` → 0 error。dev server 编译通过。
+
+Stage Summary:
+- 根因：墙阻挡导致水平分离失效，垂直分离兜底把玩家推过墙顶。
+- 修复：水平分离时检测墙阻挡，被阻挡方不移动，另一方双倍位移完全解决重叠。
+- lint 干净，编译通过。
