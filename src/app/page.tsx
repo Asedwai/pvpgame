@@ -2454,7 +2454,8 @@ export default function Home() {
     // Middle-mouse pan takes priority over painting.
     const pan = editorPanDragRef.current;
     if (pan) {
-      setEditorPan({ x: pan.panX - (ev.clientX - pan.startX) / editorZoom, y: pan.panY - (ev.clientY - pan.startY) / editorZoom });
+      // Drag direction matches content: drag down → content follows down.
+      setEditorPan({ x: pan.panX + (ev.clientX - pan.startX) / editorZoom, y: pan.panY + (ev.clientY - pan.startY) / editorZoom });
       return;
     }
     if (editorPaintingRef.current.active) {
@@ -2498,7 +2499,9 @@ export default function Home() {
         return;
       }
       ev.preventDefault();
-      setEditorPan((prev) => ({ x: prev.x - ev.deltaX / editorZoomRef.current, y: prev.y - ev.deltaY / editorZoomRef.current }));
+      // Invert delta so scrolling down reveals lower (larger y) world content,
+      // matching trackpad/touchscreen pan intuition.
+      setEditorPan((prev) => ({ x: prev.x + ev.deltaX / editorZoomRef.current, y: prev.y + ev.deltaY / editorZoomRef.current }));
     };
     el.addEventListener("wheel", handler, { passive: false });
     return () => el.removeEventListener("wheel", handler);

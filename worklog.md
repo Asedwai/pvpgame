@@ -433,3 +433,25 @@ Stage Summary:
 - 重生锚渲染：父 div relative+overflow-hidden，旗帜定位在单元内，不再溢出。
 - Ctrl+滚轮：非 passive wheel 监听器，preventDefault 阻止浏览器缩放，仅缩放地图画布。
 - lint 干净，编译通过。
+
+---
+Task ID: 22
+Agent: Z.ai Code (main)
+Task: 修复 BUG：滑轮滚动地图后方块落点不在鼠标指针。
+
+Work Log:
+- 根因：滚轮平移的符号反了。`deltaY` 正（向下滚）时 `panY -= delta/zoom` → panY 变负 → transform `translate(0, -panY*zoom)` 把内容向下移 → 用户看到的是更小的 world y（地图上方）。这导致平移后视口显示负 world y 区域（网格外，gy<0 被拦截），点击看似空白处实际在网格外，方块无法放置或位置错乱。
+- 修复（src/app/page.tsx）：
+  - 滚轮平移：`panY += delta/zoom`（原为 -=），向下滚显示更大 world y（地图下方），符合直觉。
+  - 中键拖拽平移：`panY += (clientY - startY)/zoom`（原为 -=），拖拽方向跟随内容。
+  - `editorWorldCoords` 公式不变（worldY = (clientY-rect.top)/zoom + panY），与 transform 一致。
+- Agent Browser 验证：
+  - 平移后点击：tileVpTop 与 cursorVpTop 完全一致 ✓
+  - 缩放+平移后点击：偏差 < 一个单元格（同格）✓
+  - 平移方向：向下滚显示更大 world y 内容 ✓
+- `npx eslint src/app/page.tsx` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：平移符号反向，导致平移后点击落在网格外（gy<0），方块无法放置或位置错乱。
+- 修复：滚轮平移和中键拖拽平移的符号改为 +=，平移方向符合直觉，落点精确对齐鼠标。
+- lint 干净，编译通过，Agent Browser 验证落点对齐。
