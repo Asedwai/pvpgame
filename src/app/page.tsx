@@ -1839,6 +1839,12 @@ export default function Home() {
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent, down: boolean) => {
+      // Don't hijack keys when the user is typing in an input/textarea, or
+      // when a modifier (Ctrl/Cmd/Alt) is held (so Ctrl+A select etc. work).
+      const target = ev.target as HTMLElement | null;
+      const isTypingTarget =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (isTypingTarget || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const key = inputMap[ev.code];
       if (!key) return;
       ev.preventDefault();
@@ -2532,11 +2538,15 @@ export default function Home() {
     return () => window.removeEventListener("mouseup", onUp);
   }, [editorOpen]);
 
-  // Delete key clears the held tile.
+  // Delete key clears the held tile (but not while typing in an input).
   useEffect(() => {
     if (!editorOpen) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.code === "Delete" || ev.code === "Backspace") {
+        const target = ev.target as HTMLElement | null;
+        const isTypingTarget =
+          target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+        if (isTypingTarget) return;
         if (editorSelectedTile !== null) {
           ev.preventDefault();
           setEditorSelectedTile(null);

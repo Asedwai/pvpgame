@@ -543,3 +543,20 @@ Stage Summary:
 - 初始：editorTiles = {}，编辑器打开即空。
 - 缩放放置：经测试 cell-snap 正确，偏差在格内属正常。
 - lint 干净，编译通过。
+
+---
+Task ID: 28
+Agent: Z.ai Code (main)
+Task: 修复 BUG：编辑器输入框无法 Ctrl+A 全选等快捷键。
+
+Work Log:
+- 根因：游戏全局 keydown 处理器（window.addEventListener）拦截 inputMap 中的键（KeyA→left 等），对 Ctrl+A 也 `ev.preventDefault()`，阻止浏览器全选。编辑器 Delete 处理器在输入框中也拦截 Backspace。
+- 修复（src/app/page.tsx）：
+  - 游戏 keydown 处理器：检测 target 是否为 INPUT/TEXTAREA/contentEditable，或按住 Ctrl/Cmd/Alt 修饰键时，跳过处理（不 preventDefault），让浏览器快捷键正常工作。
+  - 编辑器 Delete 处理器：target 为输入框时跳过，不拦截 Backspace。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 游戏 keydown：输入框内或带修饰键时不拦截，Ctrl+A/Ctrl+C 等正常。
+- 编辑器 Delete：输入框内不拦截 Backspace。
+- lint 干净，编译通过。
