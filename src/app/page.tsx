@@ -1260,9 +1260,11 @@ function resolvePlayerCollisions(
           continue;
         }
 
-        // Head bump from below: stop upward motion, never convert it into horizontal shove.
-        const bottomStillBelowCenter = bottom.y + PLAYER_H / 2 > top.y + PLAYER_H / 2 + 1;
-        if (bottomWasBelow && bottom.vy < 0 && bottomStillBelowCenter) {
+        // Head bump from below: stop upward motion, never convert it into
+        // horizontal shove. This applies whether P2 is still below P1's center
+        // or has already passed it — either way P2 came from below and should
+        // be pushed back down, not shove P1 sideways.
+        if (bottomWasBelow && bottom.vy < 0) {
           bottom.y = top.y + PLAYER_H + 0.01;
           bottom.vy = 0;
           changed = true;

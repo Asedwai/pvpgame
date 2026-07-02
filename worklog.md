@@ -455,3 +455,18 @@ Stage Summary:
 - 根因：平移符号反向，导致平移后点击落在网格外（gy<0），方块无法放置或位置错乱。
 - 修复：滚轮平移和中键拖拽平移的符号改为 +=，平移方向符合直觉，落点精确对齐鼠标。
 - lint 干净，编译通过，Agent Browser 验证落点对齐。
+
+---
+Task ID: 23
+Agent: Z.ai Code (main)
+Task: 修复 BUG：P1 P2 上下堆叠紧贴墙壁，P2 跳跃时 P1 被水平推移。
+
+Work Log:
+- 根因：`resolvePlayerCollisions` 的 head-bump 分支（`bottomWasBelow && bottom.vy<0 && bottomStillBelowCenter`）要求 P2 中心仍在 P1 中心下方。若 P2 跳得够高超过 P1 中心线，`bottomStillBelowCenter` 为 false，head-bump 分支跳过。此时若 `nearVerticalStack` 也为 false（水平中心偏移 > PLAYER_W*0.45=15.3px），进入默认水平分离分支，把 P1 水平推开。
+- 修复（src/app/page.tsx）：移除 head-bump 分支的 `bottomStillBelowCenter` 条件。只要 `bottomWasBelow && bottom.vy<0`（P2 从下方上跳），就把 P2 推回 P1 下方（`bottom.y = top.y + PLAYER_H + 0.01; bottom.vy = 0`），无论 P2 是否超过 P1 中心线。P1 不被水平推移。
+- `npx eslint src/app/page.tsx` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：head-bump 分支的 center-line 条件导致 P2 跳过中心后走水平分离，P1 被推移。
+- 修复：head-bump 不再要求 bottomStillBelowCenter，P2 从下方上跳一律垂直推回，P1 不水平移动。
+- lint 干净，编译通过。
