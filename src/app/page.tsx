@@ -1163,6 +1163,24 @@ function resolveDashCollisions(players: PlayerState[]) {
   }
 }
 
+// Whether moving the player horizontally by `dx` would put them inside a
+// platform (a vertical wall). Used by resolvePlayerCollisions so a player
+// pinned against a wall isn't pushed into it and then vertically squeezed
+// through the wall's top.
+function blockedByPlatform(player: PlayerState, map: ArenaMap, dx: number): boolean {
+  const nx = player.x + dx;
+  const left = nx;
+  const right = nx + PLAYER_W;
+  const top = player.y + 1;
+  const bottom = player.y + PLAYER_H - 1;
+  for (const p of map.platforms) {
+    if (right <= p.x || left >= p.x + p.w) continue;
+    if (bottom <= p.y || top >= p.y + p.h) continue;
+    return true;
+  }
+  return false;
+}
+
 function resolvePlayerCollisions(
   players: PlayerState[],
   map: ArenaMap,
@@ -1278,13 +1296,13 @@ function resolvePlayerCollisions(
           Math.abs(prevCenterA - prevCenterB) > 0.1
             ? prevCenterA <= prevCenterB
             : a.x + PLAYER_W / 2 <= b.x + PLAYER_W / 2;
-        // If a player is blocked by a side wall, push only the other player
-        // (double distance) so we never fall back to vertical separation that
-        // could launch a player through the wall's top.
-        const aBlockedLeft = map.wallLeft && a.x <= 0.01;
-        const aBlockedRight = map.wallRight && a.x >= map.width - PLAYER_W - 0.01;
-        const bBlockedLeft = map.wallLeft && b.x <= 0.01;
-        const bBlockedRight = map.wallRight && b.x >= map.width - PLAYER_W - 0.01;
+        // If a player is blocked by a side wall or a vertical platform, push
+        // only the other player (double distance) so we never fall back to
+        // vertical separation that could launch a player through the wall's top.
+        const aBlockedLeft = (map.wallLeft && a.x <= 0.01) || blockedByPlatform(a, map, -sep);
+        const aBlockedRight = (map.wallRight && a.x >= map.width - PLAYER_W - 0.01) || blockedByPlatform(a, map, sep);
+        const bBlockedLeft = (map.wallLeft && b.x <= 0.01) || blockedByPlatform(b, map, -sep);
+        const bBlockedRight = (map.wallRight && b.x >= map.width - PLAYER_W - 0.01) || blockedByPlatform(b, map, sep);
         if (aLeftOfB) {
           const aCanMove = !aBlockedLeft;
           const bCanMove = !bBlockedRight;

@@ -380,3 +380,21 @@ Stage Summary:
 - 根因：墙阻挡导致水平分离失效，垂直分离兜底把玩家推过墙顶。
 - 修复：水平分离时检测墙阻挡，被阻挡方不移动，另一方双倍位移完全解决重叠。
 - lint 干净，编译通过。
+
+---
+Task ID: 19
+Agent: Z.ai Code (main)
+Task: 修复 BUG 补充：墙壁是垂直方向的（玩家画的砖头平台组成的垂直墙），不仅是地图边界墙。
+
+Work Log:
+- 用户澄清：BUG 中的"墙壁"是玩家用砖头方块搭的**垂直平台墙**（非地图边界 wallLeft/wallRight）。上一轮修复只检测了地图边界墙，未检测平台阻挡。
+- 补充修复（src/app/page.tsx）：
+  - 新增 `blockedByPlatform(player, map, dx)`：检测玩家水平移动 dx 后是否会进入某平台内部（AABB 重叠，y 方向留 1px 容差）。
+  - `resolvePlayerCollisions` 默认水平分离分支的阻挡检测：`aBlockedLeft = (map.wallLeft && a.x<=0.01) || blockedByPlatform(a, map, -sep)`，四个方向同理。
+  - 玩家被平台墙阻挡时同样不移动，对方双倍位移完全解决重叠，避免垂直分离把玩家推过墙顶。
+- `npx eslint src/app/page.tsx` → 0 error。编译通过。
+
+Stage Summary:
+- 阻挡检测扩展：地图边界墙 + 玩家搭建的垂直平台墙。
+- 新增 blockedByPlatform helper 检测水平移动是否会进入平台。
+- lint 干净，编译通过。
