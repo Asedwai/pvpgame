@@ -596,10 +596,12 @@ function buildArenaMapFromTileCode(code: string): ArenaMap | null {
     const x = gx * cell;
     const y = gy * cell;
     if (id === 1) {
-      // Spawn centered on the flag cell so the player appears at the flag
-      // (not floating above it). The player is taller than a cell, so we
-      // center the player body on the cell center.
-      spawns.push({ x: x + (cell - PLAYER_W) / 2, y: y + cell / 2 - PLAYER_H / 2 });
+      // Spawn the player so its feet rest at the bottom of the flag cell.
+      // The player is taller than a cell, so the body extends upward, but
+      // the feet are at the flag cell's bottom edge — the player stands on
+      // whatever platform is directly below the flag. This avoids spawning
+      // the player embedded in the floor below.
+      spawns.push({ x: x + (cell - PLAYER_W) / 2, y: y + cell - PLAYER_H });
     } else if (id === 2) {
       platforms.push({ x, y, w: cell, h: cell });
     } else if (id === 3) {
