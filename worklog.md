@@ -595,3 +595,20 @@ Stage Summary:
 - 修复：spawn 脚在格子底边，站在下方平台，不嵌入。
 - 出生/重生均在重生锚本格。
 - lint 干净，编译通过，Agent Browser 验证移动正常。
+
+---
+Task ID: 31
+Agent: Z.ai Code (main)
+Task: 修复 BUG：自定义地图重生锚在很下方时一直死亡。
+
+Work Log:
+- 根因：死亡阈值固定 `ARENA_HEIGHT + 320 = 880`，但自定义地图可延伸到 10240px。重生锚在 gy=400（y=8000）时玩家在 y=7740 生成，立即满足 y>880 死亡条件 → 无限死亡循环。另外 respawnPlayer 用 `spawn.y - 260`（空中下落），锚下方无平台时玩家一直下落至死亡。
+- 修复（src/app/page.tsx）：
+  1. 死亡阈值改为动态：`deathY = max(ARENA_HEIGHT+320, mapVerticalBounds(map).bottom + 320)`。玩家落到地图最低平台下方 320px 才死亡，不再因 y>880 瞬死。
+  2. respawnPlayer 改为 `player.y = spawn.y`（直接在重生锚本格生成，不再 -260 空中下落）。锚下方有平台则站在平台上；无平台也不会下落死亡。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：固定死亡阈值 880 + 空中下落生成，导致低位重生锚无限死亡。
+- 修复：死亡阈值动态 = max(880, 地图最低平台+320)；直接在 spawn.y 生成（不下落）。
+- lint 干净，编译通过。

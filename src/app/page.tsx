@@ -754,8 +754,10 @@ function respawnPlayer(player: PlayerState, map: ArenaMap) {
   player.spawnX = spawn.x;
   player.spawnY = spawn.y;
   player.x = spawn.x;
-  // Spawn in the air, then fall onto the spawn platform.
-  player.y = spawn.y - 260;
+  // Spawn directly at the spawn point (feet on the platform below the flag).
+  // Previously spawned 260px above to "fall in", but that caused infinite
+  // death loops on custom maps with no platform below the spawn anchor.
+  player.y = spawn.y;
   player.vx = 0;
   player.vy = 0;
   // Respawn fully resets every skill cooldown so the player can fight back immediately.
@@ -1047,7 +1049,11 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
   const outLeftVoid = !map.wallLeft && player.x < -220;
   const outRightVoid = !map.wallRight && player.x > map.width + 220;
   const touchSpike = (map.spikes ?? []).some((sp) => playerHitsSpike(player, sp));
-  if (player.y > ARENA_HEIGHT + 320 || outLeftVoid || outRightVoid || touchSpike) {
+  // Death threshold scales with the map's vertical extent so players on tall
+  // custom maps don't instantly die when they spawn far below y=880.
+  const mapBottom = mapVerticalBounds(map).bottom;
+  const deathY = Math.max(ARENA_HEIGHT + 320, mapBottom + 320);
+  if (player.y > deathY || outLeftVoid || outRightVoid || touchSpike) {
     const killerId = player.lastHitLeft > 0 ? player.lastHitBy : null;
     respawnPlayer(player, map);
     return killerId;
