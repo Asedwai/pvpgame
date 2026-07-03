@@ -560,3 +560,20 @@ Stage Summary:
 - 游戏 keydown：输入框内或带修饰键时不拦截，Ctrl+A/Ctrl+C 等正常。
 - 编辑器 Delete：输入框内不拦截 Backspace。
 - lint 干净，编译通过。
+
+---
+Task ID: 29
+Agent: Z.ai Code (main)
+Task: 地图编辑背景网格分层加粗：每 2×2 单位格网格线加粗，每 8×8 单位格再加粗。
+
+Work Log:
+- 修改 `src/app/page.tsx` 编辑器 world layer 的网格背景，从单一 1×1 网格改为三层叠加：
+  - 1×1 单位格：浅线（rgba 0.08，1px）
+  - 2×2 单位格：中线（rgba 0.16，1.5px）
+  - 8×8 单位格：粗线（rgba 0.32，2px）
+- 用多层 `linear-gradient` + 对应 `backgroundSize`（`cell*8`/`cell*2`/`cell`）实现，从下到上叠加使粗线在上。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 网格三层：1×1 浅、2×2 中、8×8 粗，层级清晰。
+- lint 干净，编译通过。
