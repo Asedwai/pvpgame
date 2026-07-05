@@ -742,3 +742,21 @@ Stage Summary:
 - 移除 facingTarget stale 检查，faceToFace 仅看距离。
 - 单发攻击加 punch（拳击范围内）。
 - lint 干净，编译通过。
+
+---
+Task ID: 39
+Agent: Z.ai Code (main)
+Task: 修复 AI 左右抖动 + 不会用技能。
+
+Work Log:
+- **左右抖动根因**：desiredX 逻辑（`ai.x >= target.x ? +offset : -offset`）在 AI 跨过 target.x 时翻转 desiredOffset → desiredX 跳到另一侧 → AI 反向移动 → 再跨过 → 再翻转 → 抖动。
+  - 修复：移除 desiredX 逻辑，直接朝目标移动（`adx > PUNCH_RANGE*0.5` 时移动，否则面朝目标 nudge）。
+- **不会用技能根因**：连招后 attackIn 设为 1.5-2.0s，过长导致 AI 攻击间隔太大看似不用技能。且 ady > 60 时攻击被阻挡（不同层）。
+  - 修复：缩短 attackIn（连招后 0.5-0.8s，单发拳 0.2-0.4s，单发钩 0.3-0.6s），AI 更频繁攻击。
+- 调试验证：AI 确实在生成 input（left/right 正确设置），presses 在范围内生成。attackIn 是主因。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 抖动：移除 desiredX，直接朝目标移动。
+- 技能：缩短 attackIn（连招 0.5-0.8s，单发 0.2-0.6s），更频繁攻击。
+- lint 干净，编译通过。

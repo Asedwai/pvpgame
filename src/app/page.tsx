@@ -2238,33 +2238,26 @@ export default function Home() {
     const ady = Math.abs(dy);
 
     // --- Pathfinding: reach the target's y level (same platform height) ---
-    // The AI tries to be on the same platform as the target, positioned in
-    // front of the target (within punch range but not overlapping).
-
-    // Desired x: stand in front of the target at punch range, on the side
-    // the AI is already on (to avoid jitter).
-    const desiredOffset = ai.x >= target.x ? PUNCH_RANGE * 0.6 : -PUNCH_RANGE * 0.6;
-    const desiredX = target.x + desiredOffset;
-    const ddx = desiredX - ai.x;
-    const addx = Math.abs(ddx);
+    // The AI tries to be on the same platform as the target, then move
+    // close enough to attack (within punch range).
 
     // Same y level? (within one player height — i.e. on the same platform)
     const sameLevel = ady < PLAYER_H * 0.6;
 
     if (sameLevel) {
-      // On the same level: move to the desired x position in front of target.
-      if (addx > 6) {
-        if (ddx > 0) input.right = true;
+      if (adx > PUNCH_RANGE * 0.5) {
+        // Far from target: move toward it.
+        if (dx > 0) input.right = true;
         else input.left = true;
-      } else if (adx < PUNCH_RANGE) {
-        // In attack range: face the target so attacks can connect. Nudge
-        // toward the target briefly to set the facing direction.
+      } else {
+        // Close enough to attack: face the target (set input toward it so
+        // the physics step updates face for pickTarget).
         if (dx > 0) input.right = true;
         else input.left = true;
       }
       // Jump only if blocked by a wall ahead.
       if (ai.onGround) {
-        const dir = ddx >= 0 ? 1 : -1;
+        const dir = dx >= 0 ? 1 : -1;
         const aheadX = ai.x + (dir > 0 ? PLAYER_W + 4 : -4);
         const blockedAhead = map.platforms.some((p) =>
           aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
@@ -2272,8 +2265,6 @@ export default function Home() {
       }
     } else {
       // Different level: navigate toward the target's platform.
-      // Move horizontally toward the target first (to get under/above it),
-      // then jump if the target is above, or walk off the edge if below.
       if (adx > 12) {
         if (dx > 0) input.right = true;
         else input.left = true;
@@ -2284,8 +2275,6 @@ export default function Home() {
           input.jump = true;
         } else if (dy > 30) {
           // Target is below — walk off the edge toward the target.
-          // (just keep moving horizontally; gravity does the rest)
-          // Jump if blocked by a wall to avoid getting stuck.
           const dir = dx >= 0 ? 1 : -1;
           const aheadX = ai.x + (dir > 0 ? PLAYER_W + 4 : -4);
           const blockedAhead = map.platforms.some((p) =>
@@ -2306,8 +2295,10 @@ export default function Home() {
       return { input, presses };
     }
 
-    // Start a new combo when the reaction timer allows and on the same level.
-    if (st.attackIn <= 0 && sameLevel) {
+    // Start a new combo when the reaction timer allows and roughly same level.
+    // Use a generous vertical tolerance so the AI attacks when in range even
+    // if not perfectly aligned (pickTarget allows 56px vertical for punch).
+    if (st.attackIn <= 0 && ady < 60) {
       const allReady = ai.hookCd <= 0 && ai.punchCd <= 0 && ai.dashCd <= 0;
       const kjReady = ai.hookCd <= 0 && ai.punchCd <= 0;
 
@@ -2320,24 +2311,24 @@ export default function Home() {
         // K-J-L combo (hook → punch → dash).
         st.combo = ["hook", "punch", "dash"];
         st.comboIn = 0;
-        st.attackIn = 1.5 + Math.random() * 0.5;
+        st.attackIn = 0.5 + Math.random() * 0.3;
         presses.push(st.combo.shift()!);
         st.comboIn = 0.12;
       } else if (faceToFace && kjReady) {
         // K-J combo (hook → punch), L on cooldown.
         st.combo = ["hook", "punch"];
         st.comboIn = 0;
-        st.attackIn = 1.0 + Math.random() * 0.4;
+        st.attackIn = 0.4 + Math.random() * 0.3;
         presses.push(st.combo.shift()!);
         st.comboIn = 0.12;
       } else if (st.attackIn <= 0) {
         // Single attacks when not face-to-face (combo not ready).
         if (adx < PUNCH_RANGE && ady < 60 && ai.punchCd <= 0) {
           presses.push("punch");
-          st.attackIn = 0.3 + Math.random() * 0.3;
-        } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && ady < 80 && ai.hookCd <= 0 && Math.random() < 0.4) {
+          st.attackIn = 0.2 + Math.random() * 0.2;
+        } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && ady < 80 && ai.hookCd <= 0 && Math.random() < 0.5) {
           presses.push("hook");
-          st.attackIn = 0.4 + Math.random() * 0.4;
+          st.attackIn = 0.3 + Math.random() * 0.3;
         }
       }
     }
