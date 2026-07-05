@@ -627,3 +627,25 @@ Work Log:
 Stage Summary:
 - 预设地图重生空中下落，自定义地图直接生成。
 - lint 干净，编译通过。
+
+---
+Task ID: 33
+Agent: Z.ai Code (main)
+Task: 加入 AI。房主可加入/移除 AI，AI 参与排行榜。
+
+Work Log:
+- 新增 `aiPlayerIdsRef` 追踪 AI 玩家 id。
+- 新增 `generateAiInput(ai, players, map)`：AI 追击最近敌人，移动/跳跃（遇墙跳、追高处跳）、近距离拳击/钩爪、远距离偶发冲刺。
+- 新增 `addAiPlayer()`：分配 playerId，加入 aiPlayerIdsRef，创建 AI 玩家，初始化输入，更新状态。
+- 新增 `removeAiPlayer()`：移除最后加入的 AI，清理输入/presses，从 players 移除。
+- 主机模拟 tick：每 tick 为每个 AI 生成 input + presses，注入 hostInputsRef/hostPressesRef。
+- `closeOnline` 清理 aiPlayerIdsRef。
+- UI：主机游戏界面加「+ 加入 AI」和「− 移除 AI」按钮（紫色/灰色）。
+- AI 参与排行榜（leaderboard 基于 activeGame.players，AI 玩家在其中，自动参与）。
+- AI 参与击杀计分（simulate 的 killsByPlayer 不区分 AI/人类）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- AI 玩家：追击最近敌人，移动/跳跃/拳击/钩爪/冲刺。
+- 房主可加入/移除 AI（按钮），AI 参与排行榜和击杀计分。
+- lint 干净，编译通过。

@@ -1562,6 +1562,8 @@ export default function Home() {
   const hostConnsRef = useRef<Map<number, DataConnection>>(new Map());
   const connToPlayerRef = useRef<Map<string, number>>(new Map());
   const nextPlayerIdRef = useRef(2);
+  // AI player ids managed by the host. Their inputs are generated each tick.
+  const aiPlayerIdsRef = useRef<Set<number>>(new Set());
 
   const localInputRef = useRef<InputState>(initialInput());
   // Skill key presses (punch/hook/dash) are queued here on keydown so a quick
@@ -1901,6 +1903,18 @@ export default function Home() {
         localPressesRef.current = [];
       }
 
+      // Generate inputs for AI players each tick.
+      const map = mapFromState(gameRef.current);
+      for (const aiId of aiPlayerIdsRef.current) {
+        const ai = gameRef.current.players.find((p) => p.id === aiId);
+        if (!ai) continue;
+        const { input, presses } = generateAiInput(ai, gameRef.current.players, map);
+        hostInputsRef.current[aiId] = input;
+        if (presses.length > 0) {
+          hostPressesRef.current[aiId] = [...(hostPressesRef.current[aiId] ?? []), ...presses];
+        }
+      }
+
       let steps = 0;
       let next = gameRef.current;
       while (accumulator >= NET_STEP && steps < 120) {
@@ -2150,6 +2164,7 @@ export default function Home() {
     hostInputsRef.current = { 1: initialInput() };
     hostPressesRef.current = {};
     localPressesRef.current = [];
+    aiPlayerIdsRef.current.clear();
     nextPlayerIdRef.current = 2;
     lastSentInputRef.current = initialInput();
     lastInputSentAtRef.current = 0;
@@ -2172,6 +2187,109 @@ export default function Home() {
     if (role === "host" && roomId) {
       void publishRoomSnapshot(roomId);
     }
+  }
+
+  // Generate an AI's input + queued skill presses for one simulation step.
+  // The AI chases the nearest enemy, jumps when stuck/against a wall, and
+  // uses punch/hook/dash when in range.
+  function generateAiInput(ai: PlayerState, players: PlayerState[], map: ArenaMap): { input: InputState; presses: SkillPress[] } {
+    const input = initialInput();
+    const presses: SkillPress[] = [];
+    if (ai.stunLeft > 0 || ai.dashLeft > 0) return { input, presses };
+
+    // Find nearest living enemy (not self, not stunned).
+    let target: PlayerState | null = null;
+    let bestDist = Infinity;
+    for (const p of players) {
+      if (p.id === ai.id) continue;
+      const dx = p.x - ai.x;
+      const dy = p.y - ai.y;
+      const d = Math.abs(dx) + Math.abs(dy);
+      if (d < bestDist) {
+        bestDist = d;
+        target = p;
+      }
+    }
+    if (!target) return { input, presses };
+
+    const dx = target.x - ai.x;
+    const adx = Math.abs(dx);
+    const dy = target.y - ai.y;
+
+    // Move toward the target.
+    if (adx > 8) {
+      if (dx > 0) input.right = true;
+      else input.left = true;
+    }
+
+    // Jump if the target is above, or if blocked horizontally (near a wall
+    // or platform edge), or randomly when grounded.
+    if (ai.onGround) {
+      if (dy < -40) {
+        input.jump = true;
+      } else {
+        // Check if there's a wall ahead.
+        const aheadX = ai.x + (dx > 0 ? PLAYER_W + 4 : -4);
+        const blockedAhead = map.platforms.some((p) =>
+          aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
+        if (blockedAhead && Math.random() < 0.15) input.jump = true;
+      }
+    }
+
+    // Attack when in range.
+    if (adx < PUNCH_RANGE && Math.abs(dy) < 60 && ai.punchCd <= 0) {
+      presses.push("punch");
+    } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && Math.abs(dy) < 80 && ai.hookCd <= 0 && Math.random() < 0.3) {
+      presses.push("hook");
+    }
+    // Dash toward the target occasionally when far and cooldown ready.
+    if (adx > 200 && ai.dashCd <= 0 && Math.random() < 0.04) {
+      presses.push("dash");
+    }
+
+    return { input, presses };
+  }
+
+  function addAiPlayer() {
+    if (gameRef.current.players.length >= MAX_PLAYERS) {
+      setStatus(`房间已满(${MAX_PLAYERS})`);
+      return;
+    }
+    const playerId = nextPlayerIdRef.current;
+    nextPlayerIdRef.current += 1;
+    aiPlayerIdsRef.current.add(playerId);
+    const name = `AI ${playerId}`;
+    const arena = mapFromState(gameRef.current);
+    const nextGame: GameState = {
+      ...gameRef.current,
+      players: [...gameRef.current.players, makePlayer(playerId, name, gameRef.current.mapId, arena)],
+    };
+    gameRef.current = nextGame;
+    setGame(nextGame);
+    hostInputsRef.current[playerId] = initialInput();
+    setStatus(`AI ${playerId} 已加入，当前 ${nextGame.players.length}/${MAX_PLAYERS}`);
+    if (roomId) void publishRoomSnapshot(roomId);
+  }
+
+  function removeAiPlayer() {
+    // Remove the most recently added AI.
+    const aiIds = [...aiPlayerIdsRef.current];
+    if (aiIds.length === 0) {
+      setStatus("没有 AI 可移除");
+      return;
+    }
+    const removeId = aiIds[aiIds.length - 1];
+    aiPlayerIdsRef.current.delete(removeId);
+    delete hostInputsRef.current[removeId];
+    delete hostPressesRef.current[removeId];
+    const nextGame: GameState = {
+      ...gameRef.current,
+      players: gameRef.current.players.filter((p) => p.id !== removeId),
+    };
+    gameRef.current = nextGame;
+    setGame(nextGame);
+    setStatus(`AI ${removeId} 已移除，当前 ${nextGame.players.length}/${MAX_PLAYERS}`);
+    if (roomId) void publishRoomSnapshot(roomId);
   }
 
   function addGuestPlayer(conn: DataConnection, joinedName: string) {
@@ -2812,6 +2930,16 @@ export default function Home() {
             )}
             <div>计分规则: 先到 {SCORE_TO_WIN} 杀获胜</div>
             <div>当前地图: {currentMap.name}</div>
+            {role === "host" && (
+              <>
+                <Button onClick={addAiPlayer} className="bg-fuchsia-600 text-white hover:bg-fuchsia-500" size="sm">
+                  + 加入 AI
+                </Button>
+                <Button onClick={removeAiPlayer} variant="secondary" className="bg-zinc-700 text-zinc-100 hover:bg-zinc-600" size="sm">
+                  − 移除 AI
+                </Button>
+              </>
+            )}
             {role === "host" && activeGame.matchEnded && (
               <>
                 <select
