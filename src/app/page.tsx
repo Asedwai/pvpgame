@@ -1567,7 +1567,7 @@ export default function Home() {
   // Per-AI state for human-like reaction delays: a locked target id (re-locked
   // every ~400-700ms) and an attack cooldown timer so the AI doesn't fire
   // every frame it's in range.
-  const aiStateRef = useRef<Map<number, { targetId: number | null; retargetIn: number; attackIn: number }>>(new Map());
+  const aiStateRef = useRef<Map<number, { targetId: number | null; retargetIn: number; attackIn: number; combo: SkillPress[]; comboIn: number }>>(new Map());
 
   const localInputRef = useRef<InputState>(initialInput());
   // Skill key presses (punch/hook/dash) are queued here on keydown so a quick
@@ -2197,7 +2197,9 @@ export default function Home() {
   // Generate an AI's input + queued skill presses for one simulation step.
   // The AI only targets human players (not other AI), and has human-like
   // reaction delays: it re-locks a target every ~0.5s and waits before
-  // attacking again.
+  // attacking again. When face-to-face with all skills ready it fires the
+  // K-J-L combo; if L is on cooldown it falls back to K-J. It also avoids
+  // hovering directly above/below the target.
   function generateAiInput(ai: PlayerState, players: PlayerState[], map: ArenaMap, dt: number): { input: InputState; presses: SkillPress[] } {
     const input = initialInput();
     const presses: SkillPress[] = [];
@@ -2209,11 +2211,12 @@ export default function Home() {
     // Per-AI reaction state.
     let st = aiStateRef.current.get(ai.id);
     if (!st) {
-      st = { targetId: null, retargetIn: 0, attackIn: 0 };
+      st = { targetId: null, retargetIn: 0, attackIn: 0, combo: [], comboIn: 0 };
       aiStateRef.current.set(ai.id, st);
     }
     st.retargetIn -= dt;
     st.attackIn -= dt;
+    st.comboIn -= dt;
 
     // Re-lock target periodically (human-like reaction: ~0.4-0.7s).
     if (st.retargetIn <= 0 || st.targetId === null || !humans.some((h) => h.id === st!.targetId)) {
@@ -2236,37 +2239,79 @@ export default function Home() {
     const dx = target.x - ai.x;
     const adx = Math.abs(dx);
     const dy = target.y - ai.y;
+    const ady = Math.abs(dy);
 
-    // Move toward the target.
-    if (adx > 8) {
-      if (dx > 0) input.right = true;
+    // --- Vertical spacing: don't hover directly above/below the target ---
+    // If nearly stacked vertically (small horizontal offset), step sideways
+    // to break the stack instead of jumping endlessly.
+    const verticallyStacked = adx < PLAYER_W * 0.6 && ady > 20;
+    if (verticallyStacked) {
+      // Move away horizontally to break the stack.
+      if (ai.x > target.x) input.right = true;
       else input.left = true;
-    }
+      // Don't jump while stacked — that causes endless hovering.
+    } else {
+      // Move toward the target horizontally.
+      if (adx > 8) {
+        if (dx > 0) input.right = true;
+        else input.left = true;
+      }
 
-    // Jump if the target is above, or if blocked horizontally (near a wall
-    // or platform edge), or randomly when grounded.
-    if (ai.onGround) {
-      if (dy < -40) {
-        input.jump = true;
-      } else {
-        const aheadX = ai.x + (dx > 0 ? PLAYER_W + 4 : -4);
-        const blockedAhead = map.platforms.some((p) =>
-          aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
-        if (blockedAhead && Math.random() < 0.15) input.jump = true;
+      // Jump if the target is above, or if blocked horizontally.
+      if (ai.onGround) {
+        if (dy < -40) {
+          input.jump = true;
+        } else {
+          const aheadX = ai.x + (dx > 0 ? PLAYER_W + 4 : -4);
+          const blockedAhead = map.platforms.some((p) =>
+            aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
+          if (blockedAhead && Math.random() < 0.15) input.jump = true;
+        }
       }
     }
 
-    // Attack when in range — but only after the reaction timer expires, so
-    // the AI doesn't fire on the first frame it enters range.
-    if (st.attackIn <= 0) {
-      if (adx < PUNCH_RANGE && Math.abs(dy) < 60 && ai.punchCd <= 0) {
-        presses.push("punch");
-        st.attackIn = 0.25 + Math.random() * 0.35;
-      } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && Math.abs(dy) < 80 && ai.hookCd <= 0 && Math.random() < 0.4) {
-        presses.push("hook");
-        st.attackIn = 0.4 + Math.random() * 0.4;
+    // --- Combo system ---
+    // Drain an in-progress combo one press at a time (each on its own tick so
+    // cooldowns apply between hits).
+    if (st.combo.length > 0) {
+      if (st.comboIn <= 0) {
+        presses.push(st.combo.shift()!);
+        st.comboIn = 0.12; // small gap between combo hits
+      }
+      return { input, presses };
+    }
+
+    // Start a new combo when the reaction timer allows.
+    if (st.attackIn <= 0 && !verticallyStacked) {
+      const allReady = ai.hookCd <= 0 && ai.punchCd <= 0 && ai.dashCd <= 0;
+      const kjReady = ai.hookCd <= 0 && ai.punchCd <= 0;
+
+      // Face-to-face: horizontal range close, vertical overlap.
+      const faceToFace = adx < PUNCH_RANGE && ady < 50;
+
+      if (faceToFace && allReady) {
+        // K-J-L combo (hook → punch → dash).
+        st.combo = ["hook", "punch", "dash"];
+        st.comboIn = 0;
+        st.attackIn = 1.5 + Math.random() * 0.5;
+        presses.push(st.combo.shift()!);
+        st.comboIn = 0.12;
+      } else if (faceToFace && kjReady) {
+        // K-J combo (hook → punch), L on cooldown.
+        st.combo = ["hook", "punch"];
+        st.comboIn = 0;
+        st.attackIn = 1.0 + Math.random() * 0.4;
+        presses.push(st.combo.shift()!);
+        st.comboIn = 0.12;
+      } else if (st.attackIn <= 0) {
+        // Single attacks when not face-to-face.
+        if (adx < HOOK_RANGE && adx > PUNCH_RANGE && ady < 80 && ai.hookCd <= 0 && Math.random() < 0.4) {
+          presses.push("hook");
+          st.attackIn = 0.4 + Math.random() * 0.4;
+        }
       }
     }
+
     // Dash toward the target occasionally when far and cooldown ready.
     if (adx > 200 && ai.dashCd <= 0 && Math.random() < 0.03) {
       presses.push("dash");

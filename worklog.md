@@ -669,3 +669,23 @@ Stage Summary:
 - AI 只锁定人类玩家（不锁定其他 AI）。
 - 人类反应：目标锁定周期 0.4-0.7s，攻击间隔 0.25-0.8s，不会瞬秒。
 - lint 干净，编译通过。
+
+---
+Task ID: 35
+Agent: Z.ai Code (main)
+Task: AI 连招系统（K-J-L / K-J）+ 不在玩家头顶/底下转。
+
+Work Log:
+- **连招系统**：`aiStateRef` 加 `combo: SkillPress[]` 和 `comboIn` 计时器。
+  - 面贴面（adx<PUNCH_RANGE 且 ady<50）且 K/J/L 全冷却好 → K-J-L 连招（hook→punch→dash），每击间隔 0.12s，连招后攻击冷却 1.5-2.0s。
+  - 面贴面且 K/J 冷却好但 L 没好 → K-J 连招（hook→punch），冷却 1.0-1.4s。
+  - 连招执行中每 tick 释放一击（comboIn 到期），不移动逻辑照常。
+  - 非面贴面时单发钩爪。
+- **不转圈**：检测垂直堆叠（adx < PLAYER_W*0.6 且 ady > 20）时，AI 向远离玩家方向水平移动打破堆叠，不跳跃（避免在头顶/底下反复跳）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- K-J-L 连招：全冷却+面贴面时释放，间隔 0.12s/击。
+- K-J 连招：L 没冷却好时退而求其次。
+- 垂直堆叠检测：AI 水平远离打破堆叠，不跳跃，不在头顶/底下转。
+- lint 干净，编译通过。
