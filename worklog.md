@@ -725,3 +725,20 @@ Stage Summary:
 - 目标锁定：每帧重新评估，始终锁定最近人类玩家。
 - 攻击：在攻击范围内时 AI 面朝目标（nudge 更新 face），连招/单发攻击能触发。
 - lint 干净，编译通过。
+
+---
+Task ID: 38
+Agent: Z.ai Code (main)
+Task: 修复 AI 还是不会用技能。
+
+Work Log:
+- **根因 1**：`facingTarget` 检查用 `ai.face`（上一帧的值，stale）。AI 本帧才 nudge 朝向目标，但 `ai.face` 还没更新（updatePlayerPhysics 在 simulate 内才更新），导致 `facingTarget=false` → `faceToFace=false` → 不触发连招。
+  - 修复：移除 `facingTarget` 检查，`faceToFace = adx < PUNCH_RANGE && ady < 50`。AI 的 nudge 输入会在物理步更新 face，pickTarget 在 processCombat 中会正确匹配。
+- **根因 2**：单发攻击只有 hook（`adx > PUNCH_RANGE`），没有 punch。AI 在拳击范围内但连招条件不满足时（如某技能 CD 没好）不攻击。
+  - 修复：单发攻击加 punch（`adx < PUNCH_RANGE && ady < 60 && ai.punchCd <= 0`）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 移除 facingTarget stale 检查，faceToFace 仅看距离。
+- 单发攻击加 punch（拳击范围内）。
+- lint 干净，编译通过。

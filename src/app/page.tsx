@@ -2311,10 +2311,10 @@ export default function Home() {
       const allReady = ai.hookCd <= 0 && ai.punchCd <= 0 && ai.dashCd <= 0;
       const kjReady = ai.hookCd <= 0 && ai.punchCd <= 0;
 
-      // Face-to-face: close horizontal range, same level, and the AI is
-      // roughly facing the target (or overlapping).
-      const facingTarget = (dx > 0 && ai.face > 0) || (dx < 0 && ai.face < 0) || adx < PLAYER_W;
-      const faceToFace = adx < PUNCH_RANGE && ady < 50 && facingTarget;
+      // Face-to-face: close horizontal range, same level. The AI's input
+      // already nudges it to face the target (set above), so pickTarget in
+      // processCombat will find the target after the physics step updates face.
+      const faceToFace = adx < PUNCH_RANGE && ady < 50;
 
       if (faceToFace && allReady) {
         // K-J-L combo (hook → punch → dash).
@@ -2331,8 +2331,11 @@ export default function Home() {
         presses.push(st.combo.shift()!);
         st.comboIn = 0.12;
       } else if (st.attackIn <= 0) {
-        // Single attacks when not face-to-face.
-        if (adx < HOOK_RANGE && adx > PUNCH_RANGE && ady < 80 && ai.hookCd <= 0 && Math.random() < 0.4) {
+        // Single attacks when not face-to-face (combo not ready).
+        if (adx < PUNCH_RANGE && ady < 60 && ai.punchCd <= 0) {
+          presses.push("punch");
+          st.attackIn = 0.3 + Math.random() * 0.3;
+        } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && ady < 80 && ai.hookCd <= 0 && Math.random() < 0.4) {
           presses.push("hook");
           st.attackIn = 0.4 + Math.random() * 0.4;
         }
