@@ -2241,28 +2241,52 @@ export default function Home() {
     const dy = target.y - ai.y;
     const ady = Math.abs(dy);
 
-    // --- Vertical spacing: don't hover directly above/below the target ---
-    // If nearly stacked vertically (small horizontal offset), step sideways
-    // to break the stack instead of jumping endlessly.
-    const verticallyStacked = adx < PLAYER_W * 0.6 && ady > 20;
-    if (verticallyStacked) {
-      // Move away horizontally to break the stack.
-      if (ai.x > target.x) input.right = true;
-      else input.left = true;
-      // Don't jump while stacked — that causes endless hovering.
+    // --- Pathfinding: reach the target's y level (same platform height) ---
+    // The AI tries to be on the same platform as the target, positioned in
+    // front of the target (within punch range but not overlapping).
+
+    // Desired x: stand in front of the target at punch range, on the side
+    // the AI is already on (to avoid jitter).
+    const desiredOffset = ai.x >= target.x ? PUNCH_RANGE * 0.6 : -PUNCH_RANGE * 0.6;
+    const desiredX = target.x + desiredOffset;
+    const ddx = desiredX - ai.x;
+    const addx = Math.abs(ddx);
+
+    // Same y level? (within one player height — i.e. on the same platform)
+    const sameLevel = ady < PLAYER_H * 0.6;
+
+    if (sameLevel) {
+      // On the same level: move to the desired x position in front of target.
+      if (addx > 6) {
+        if (ddx > 0) input.right = true;
+        else input.left = true;
+      }
+      // Jump only if blocked by a wall ahead.
+      if (ai.onGround) {
+        const dir = ddx >= 0 ? 1 : -1;
+        const aheadX = ai.x + (dir > 0 ? PLAYER_W + 4 : -4);
+        const blockedAhead = map.platforms.some((p) =>
+          aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
+        if (blockedAhead && Math.random() < 0.2) input.jump = true;
+      }
     } else {
-      // Move toward the target horizontally.
-      if (adx > 8) {
+      // Different level: navigate toward the target's platform.
+      // Move horizontally toward the target first (to get under/above it),
+      // then jump if the target is above, or walk off the edge if below.
+      if (adx > 12) {
         if (dx > 0) input.right = true;
         else input.left = true;
       }
-
-      // Jump if the target is above, or if blocked horizontally.
       if (ai.onGround) {
-        if (dy < -40) {
+        if (dy < -30) {
+          // Target is above — jump to reach higher ground.
           input.jump = true;
-        } else {
-          const aheadX = ai.x + (dx > 0 ? PLAYER_W + 4 : -4);
+        } else if (dy > 30) {
+          // Target is below — walk off the edge toward the target.
+          // (just keep moving horizontally; gravity does the rest)
+          // Jump if blocked by a wall to avoid getting stuck.
+          const dir = dx >= 0 ? 1 : -1;
+          const aheadX = ai.x + (dir > 0 ? PLAYER_W + 4 : -4);
           const blockedAhead = map.platforms.some((p) =>
             aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
           if (blockedAhead && Math.random() < 0.15) input.jump = true;
@@ -2281,13 +2305,15 @@ export default function Home() {
       return { input, presses };
     }
 
-    // Start a new combo when the reaction timer allows.
-    if (st.attackIn <= 0 && !verticallyStacked) {
+    // Start a new combo when the reaction timer allows and on the same level.
+    if (st.attackIn <= 0 && sameLevel) {
       const allReady = ai.hookCd <= 0 && ai.punchCd <= 0 && ai.dashCd <= 0;
       const kjReady = ai.hookCd <= 0 && ai.punchCd <= 0;
 
-      // Face-to-face: horizontal range close, vertical overlap.
-      const faceToFace = adx < PUNCH_RANGE && ady < 50;
+      // Face-to-face: close horizontal range, same level, and the AI is
+      // roughly facing the target (or overlapping).
+      const facingTarget = (dx > 0 && ai.face > 0) || (dx < 0 && ai.face < 0) || adx < PLAYER_W;
+      const faceToFace = adx < PUNCH_RANGE && ady < 50 && facingTarget;
 
       if (faceToFace && allReady) {
         // K-J-L combo (hook → punch → dash).

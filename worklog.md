@@ -689,3 +689,23 @@ Stage Summary:
 - K-J 连招：L 没冷却好时退而求其次。
 - 垂直堆叠检测：AI 水平远离打破堆叠，不跳跃，不在头顶/底下转。
 - lint 干净，编译通过。
+
+---
+Task ID: 36
+Agent: Z.ai Code (main)
+Task: 修复 AI x 坐标相同时卡住；AI 寻路到目标同 y 层并站在目标面前。
+
+Work Log:
+- **根因**：原 verticallyStacked 逻辑（adx<PLAYER_W*0.6 且 ady>20）让 AI 远离，但移开后 verticallyStacked 变 false 又移回 → 震荡卡住。且无寻路，AI 不知道如何到达目标所在层。
+- **重构移动逻辑**（src/app/page.tsx generateAiInput）：
+  - **同层（ady < PLAYER_H*0.6）**：AI 移动到目标面前的位置（desiredX = target.x ± PUNCH_RANGE*0.6，取 AI 已在的一侧避免抖动），addx>6 时移动。遇墙偶发跳。
+  - **不同层**：先水平移向目标（adx>12 时移动），目标在上（dy<-30）时跳跃，目标在下（dy>30）时继续走（靠重力下落），遇墙偶发跳。
+  - 移除 verticallyStacked 逻辑，不再卡住。
+- **连招条件**：`sameLevel` 替代 `!verticallyStacked`；faceToFace 加 `facingTarget` 检查（AI 朝向目标或重叠时才算面贴面）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 同层：站在目标面前（PUNCH_RANGE*0.6 距离），不重叠不卡住。
+- 不同层：水平移向目标 + 跳跃/下落到目标层（简化寻路）。
+- 连招：同层 + 面向目标时释放。
+- lint 干净，编译通过。
