@@ -2218,23 +2218,19 @@ export default function Home() {
     st.attackIn -= dt;
     st.comboIn -= dt;
 
-    // Re-lock target periodically (human-like reaction: ~0.4-0.7s).
-    if (st.retargetIn <= 0 || st.targetId === null || !humans.some((h) => h.id === st!.targetId)) {
-      st.retargetIn = 0.4 + Math.random() * 0.3;
-      let best: PlayerState | null = null;
-      let bestDist = Infinity;
-      for (const p of humans) {
-        const d = Math.abs(p.x - ai.x) + Math.abs(p.y - ai.y);
-        if (d < bestDist) {
-          bestDist = d;
-          best = p;
-        }
+    // Always target the nearest human player (re-evaluate every frame so the
+    // AI switches to whoever is closest, not locked to an old target).
+    let target: PlayerState | null = null;
+    let bestDist = Infinity;
+    for (const p of humans) {
+      const d = Math.abs(p.x - ai.x) + Math.abs(p.y - ai.y);
+      if (d < bestDist) {
+        bestDist = d;
+        target = p;
       }
-      st.targetId = best ? best.id : null;
     }
-
-    const target = humans.find((p) => p.id === st!.targetId) ?? null;
     if (!target) return { input, presses };
+    st.targetId = target.id;
 
     const dx = target.x - ai.x;
     const adx = Math.abs(dx);
@@ -2259,6 +2255,11 @@ export default function Home() {
       // On the same level: move to the desired x position in front of target.
       if (addx > 6) {
         if (ddx > 0) input.right = true;
+        else input.left = true;
+      } else if (adx < PUNCH_RANGE) {
+        // In attack range: face the target so attacks can connect. Nudge
+        // toward the target briefly to set the facing direction.
+        if (dx > 0) input.right = true;
         else input.left = true;
       }
       // Jump only if blocked by a wall ahead.

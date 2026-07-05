@@ -709,3 +709,19 @@ Stage Summary:
 - 不同层：水平移向目标 + 跳跃/下落到目标层（简化寻路）。
 - 连招：同层 + 面向目标时释放。
 - lint 干净，编译通过。
+
+---
+Task ID: 37
+Agent: Z.ai Code (main)
+Task: 修复 AI 一直锁定同一目标（应锁定最近）；目标在攻击范围内不打人。
+
+Work Log:
+- **一直锁定**：原 retargetIn 每 0.4-0.7s 才重新锁定，期间追击旧目标。改为**每帧重新评估**最近人类玩家，始终锁定距离最近的。
+- **不打人根因**：AI 移动到 desiredX（目标前方）后停止移动（addx<=6），不设 input.left/right → face 不更新 → AI 面朝远离目标方向 → facingTarget=false → faceToFace=false → 不攻击。
+- **修复**：同层且 addx<=6 但 adx<PUNCH_RANGE（在攻击范围内）时，AI 朝目标方向 nudge（设 input.left/right 朝目标），更新 face 朝向目标，使 facingTarget=true，连招/攻击能触发。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 目标锁定：每帧重新评估，始终锁定最近人类玩家。
+- 攻击：在攻击范围内时 AI 面朝目标（nudge 更新 face），连招/单发攻击能触发。
+- lint 干净，编译通过。
