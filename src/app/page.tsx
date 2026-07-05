@@ -754,10 +754,10 @@ function respawnPlayer(player: PlayerState, map: ArenaMap) {
   player.spawnX = spawn.x;
   player.spawnY = spawn.y;
   player.x = spawn.x;
-  // Spawn directly at the spawn point (feet on the platform below the flag).
-  // Previously spawned 260px above to "fall in", but that caused infinite
-  // death loops on custom maps with no platform below the spawn anchor.
-  player.y = spawn.y;
+  // Preset maps spawn 260px above and fall in (visual effect). Custom maps
+  // (from the tile editor) spawn directly at the anchor — they may have no
+  // platform below the spawn, so falling would cause infinite death loops.
+  player.y = map.id === "custom" ? spawn.y : spawn.y - 260;
   player.vx = 0;
   player.vy = 0;
   // Respawn fully resets every skill cooldown so the player can fight back immediately.

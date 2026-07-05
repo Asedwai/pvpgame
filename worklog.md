@@ -612,3 +612,18 @@ Stage Summary:
 - 根因：固定死亡阈值 880 + 空中下落生成，导致低位重生锚无限死亡。
 - 修复：死亡阈值动态 = max(880, 地图最低平台+320)；直接在 spawn.y 生成（不下落）。
 - lint 干净，编译通过。
+
+---
+Task ID: 32
+Agent: Z.ai Code (main)
+Task: 预设地图重生仍用空中下落，仅自定义地图直接生成。
+
+Work Log:
+- 修改 `src/app/page.tsx` `respawnPlayer`：`player.y = map.id === "custom" ? spawn.y : spawn.y - 260`。
+  - 预设地图（id 非 "custom"）：`spawn.y - 260`（空中下落，保留视觉效果）。
+  - 自定义地图（id === "custom"）：`spawn.y`（直接在重生锚生成，避免无限死亡）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 预设地图重生空中下落，自定义地图直接生成。
+- lint 干净，编译通过。
