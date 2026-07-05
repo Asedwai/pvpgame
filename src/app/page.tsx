@@ -1564,6 +1564,10 @@ export default function Home() {
   const nextPlayerIdRef = useRef(2);
   // AI player ids managed by the host. Their inputs are generated each tick.
   const aiPlayerIdsRef = useRef<Set<number>>(new Set());
+  // Per-AI state for human-like reaction delays: a locked target id (re-locked
+  // every ~400-700ms) and an attack cooldown timer so the AI doesn't fire
+  // every frame it's in range.
+  const aiStateRef = useRef<Map<number, { targetId: number | null; retargetIn: number; attackIn: number }>>(new Map());
 
   const localInputRef = useRef<InputState>(initialInput());
   // Skill key presses (punch/hook/dash) are queued here on keydown so a quick
@@ -1908,7 +1912,7 @@ export default function Home() {
       for (const aiId of aiPlayerIdsRef.current) {
         const ai = gameRef.current.players.find((p) => p.id === aiId);
         if (!ai) continue;
-        const { input, presses } = generateAiInput(ai, gameRef.current.players, map);
+        const { input, presses } = generateAiInput(ai, gameRef.current.players, map, frame / 1000);
         hostInputsRef.current[aiId] = input;
         if (presses.length > 0) {
           hostPressesRef.current[aiId] = [...(hostPressesRef.current[aiId] ?? []), ...presses];
@@ -2165,6 +2169,7 @@ export default function Home() {
     hostPressesRef.current = {};
     localPressesRef.current = [];
     aiPlayerIdsRef.current.clear();
+    aiStateRef.current.clear();
     nextPlayerIdRef.current = 2;
     lastSentInputRef.current = initialInput();
     lastInputSentAtRef.current = 0;
@@ -2190,26 +2195,42 @@ export default function Home() {
   }
 
   // Generate an AI's input + queued skill presses for one simulation step.
-  // The AI chases the nearest enemy, jumps when stuck/against a wall, and
-  // uses punch/hook/dash when in range.
-  function generateAiInput(ai: PlayerState, players: PlayerState[], map: ArenaMap): { input: InputState; presses: SkillPress[] } {
+  // The AI only targets human players (not other AI), and has human-like
+  // reaction delays: it re-locks a target every ~0.5s and waits before
+  // attacking again.
+  function generateAiInput(ai: PlayerState, players: PlayerState[], map: ArenaMap, dt: number): { input: InputState; presses: SkillPress[] } {
     const input = initialInput();
     const presses: SkillPress[] = [];
     if (ai.stunLeft > 0 || ai.dashLeft > 0) return { input, presses };
 
-    // Find nearest living enemy (not self, not stunned).
-    let target: PlayerState | null = null;
-    let bestDist = Infinity;
-    for (const p of players) {
-      if (p.id === ai.id) continue;
-      const dx = p.x - ai.x;
-      const dy = p.y - ai.y;
-      const d = Math.abs(dx) + Math.abs(dy);
-      if (d < bestDist) {
-        bestDist = d;
-        target = p;
-      }
+    // Human players only (id 1 = host, guest ids are not in aiPlayerIdsRef).
+    const humans = players.filter((p) => p.id !== ai.id && !aiPlayerIdsRef.current.has(p.id));
+
+    // Per-AI reaction state.
+    let st = aiStateRef.current.get(ai.id);
+    if (!st) {
+      st = { targetId: null, retargetIn: 0, attackIn: 0 };
+      aiStateRef.current.set(ai.id, st);
     }
+    st.retargetIn -= dt;
+    st.attackIn -= dt;
+
+    // Re-lock target periodically (human-like reaction: ~0.4-0.7s).
+    if (st.retargetIn <= 0 || st.targetId === null || !humans.some((h) => h.id === st!.targetId)) {
+      st.retargetIn = 0.4 + Math.random() * 0.3;
+      let best: PlayerState | null = null;
+      let bestDist = Infinity;
+      for (const p of humans) {
+        const d = Math.abs(p.x - ai.x) + Math.abs(p.y - ai.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = p;
+        }
+      }
+      st.targetId = best ? best.id : null;
+    }
+
+    const target = humans.find((p) => p.id === st!.targetId) ?? null;
     if (!target) return { input, presses };
 
     const dx = target.x - ai.x;
@@ -2228,7 +2249,6 @@ export default function Home() {
       if (dy < -40) {
         input.jump = true;
       } else {
-        // Check if there's a wall ahead.
         const aheadX = ai.x + (dx > 0 ? PLAYER_W + 4 : -4);
         const blockedAhead = map.platforms.some((p) =>
           aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
@@ -2236,14 +2256,19 @@ export default function Home() {
       }
     }
 
-    // Attack when in range.
-    if (adx < PUNCH_RANGE && Math.abs(dy) < 60 && ai.punchCd <= 0) {
-      presses.push("punch");
-    } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && Math.abs(dy) < 80 && ai.hookCd <= 0 && Math.random() < 0.3) {
-      presses.push("hook");
+    // Attack when in range — but only after the reaction timer expires, so
+    // the AI doesn't fire on the first frame it enters range.
+    if (st.attackIn <= 0) {
+      if (adx < PUNCH_RANGE && Math.abs(dy) < 60 && ai.punchCd <= 0) {
+        presses.push("punch");
+        st.attackIn = 0.25 + Math.random() * 0.35;
+      } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && Math.abs(dy) < 80 && ai.hookCd <= 0 && Math.random() < 0.4) {
+        presses.push("hook");
+        st.attackIn = 0.4 + Math.random() * 0.4;
+      }
     }
     // Dash toward the target occasionally when far and cooldown ready.
-    if (adx > 200 && ai.dashCd <= 0 && Math.random() < 0.04) {
+    if (adx > 200 && ai.dashCd <= 0 && Math.random() < 0.03) {
       presses.push("dash");
     }
 
@@ -2280,6 +2305,7 @@ export default function Home() {
     }
     const removeId = aiIds[aiIds.length - 1];
     aiPlayerIdsRef.current.delete(removeId);
+    aiStateRef.current.delete(removeId);
     delete hostInputsRef.current[removeId];
     delete hostPressesRef.current[removeId];
     const nextGame: GameState = {

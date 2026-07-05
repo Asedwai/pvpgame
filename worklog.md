@@ -649,3 +649,23 @@ Stage Summary:
 - AI 玩家：追击最近敌人，移动/跳跃/拳击/钩爪/冲刺。
 - 房主可加入/移除 AI（按钮），AI 参与排行榜和击杀计分。
 - lint 干净，编译通过。
+
+---
+Task ID: 34
+Agent: Z.ai Code (main)
+Task: AI 只锁定玩家（不锁定其他 AI）；增加 AI 反应时间更像人类。
+
+Work Log:
+- **只锁定玩家**：`generateAiInput` 过滤 `humans = players.filter(p => p.id !== ai.id && !aiPlayerIdsRef.current.has(p.id))`，AI 只追击人类玩家（host id=1 + guests），不追击其他 AI。
+- **人类反应时间**：新增 `aiStateRef`（Map<aiId, { targetId, retargetIn, attackIn }>）：
+  - **目标锁定延迟**：每 0.4-0.7s 重新锁定最近人类玩家（模拟人类反应/决策周期），锁定期间持续追击同一目标。
+  - **攻击延迟**：攻击后 0.25-0.7s 内不再攻击（拳 0.25-0.6s，钩 0.4-0.8s），模拟人类不会每帧出招。
+  - 目标消失/死亡时立即重新锁定。
+- 清理：`closeOnline`/`removeAiPlayer` 清 `aiStateRef`。
+- `generateAiInput` 签名加 `dt`，主机 tick 传 `frame/1000`。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- AI 只锁定人类玩家（不锁定其他 AI）。
+- 人类反应：目标锁定周期 0.4-0.7s，攻击间隔 0.25-0.8s，不会瞬秒。
+- lint 干净，编译通过。
