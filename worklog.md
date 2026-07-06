@@ -841,3 +841,22 @@ Stage Summary:
 - 根因：desiredX 定位与攻击方向冲突，同帧设 left+right。
 - 修复：移除 desiredX，直接朝敌人移动 + 面朝敌人攻击。
 - lint 干净，编译通过。
+
+---
+Task ID: 43
+Agent: Z.ai Code (main)
+Task: 移除 AI。
+
+Work Log:
+- 移除所有 AI 相关代码（src/app/page.tsx）：
+  - AI refs：`aiPlayerIdsRef`、`aiStateRef`、`aiGraphRef`。
+  - AI 函数：`getPlatformGraph`、`generateAiInput`、`generateCruiseInput`、`navigateToPlatform`、`generateCombatInput`、`addAiPlayer`、`removeAiPlayer`。
+  - 主机 tick 中的 AI 输入生成。
+  - `closeOnline` 中的 AI 清理。
+  - UI 按钮「+ 加入 AI」「− 移除 AI」。
+  - 平台图系统：`PlatformNode` 类型、`buildPlatformGraph`、`findPlatformPath`、`findPlayerPlatform`、`nearestPlatformEdge`、跳跃常量（`JUMP_MAX_HEIGHT` 等）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- AI 系统完全移除（refs/函数/UI/平台图）。
+- lint 干净，编译通过。
