@@ -860,3 +860,19 @@ Work Log:
 Stage Summary:
 - AI 系统完全移除（refs/函数/UI/平台图）。
 - lint 干净，编译通过。
+
+---
+Task ID: 44
+Agent: Z.ai Code (main)
+Task: 修复 BUG：右边视野比左边宽（玩家 x 坐标不居中）。
+
+Work Log:
+- 根因：`cameraWidth` 初始值为 `CAMERA_DEFAULT_VIEW_WIDTH=980`，ResizeObserver effect 依赖 `[]`（空数组）。menu 模式下 arena 不渲染，`arenaRef.current` 为 null，effect 直接返回不设置 cameraWidth。切到 host 模式后 arena 渲染，但 effect 不重新运行（依赖 `[]`）→ cameraWidth 永远是 980（而非实际 arena 宽度 1230）→ 摄像头用错误宽度计算 targetView，玩家不居中。
+- 修复（src/app/page.tsx）：ResizeObserver effect 依赖改为 `[role]`，当 role 从 menu 切到 host/guest 时重新运行，arena 已渲染，正确设置 cameraWidth 为 arena.clientWidth。
+- 调试验证：修复前 cameraWidth=980（错误），修复后应为 1230（arena 实际宽度）。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：ResizeObserver effect 依赖 `[]` 不随 role 变化重新运行，cameraWidth 卡在默认值 980。
+- 修复：依赖改为 `[role]`，arena 渲染后正确测量宽度。
+- lint 干净，编译通过。

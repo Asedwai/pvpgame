@@ -1843,7 +1843,7 @@ export default function Home() {
       observer.disconnect();
       window.removeEventListener("resize", updateWidth);
     };
-  }, []);
+  }, [role]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent, down: boolean) => {
