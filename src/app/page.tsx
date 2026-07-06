@@ -1960,7 +1960,7 @@ export default function Home() {
   }, [role]);
 
   useEffect(() => {
-    const trimmed = nickname.trim().slice(0, 14);
+    const trimmed = nickname.trim().slice(0, 30);
 
     if (role === "host") {
       const nextName = trimmed || "主机";
@@ -2188,7 +2188,7 @@ export default function Home() {
     hostConnsRef.current.set(playerId, conn);
     hostInputsRef.current[playerId] = initialInput();
 
-    const name = joinedName.trim().slice(0, 14) || `玩家${playerId}`;
+    const name = joinedName.trim().slice(0, 30) || `玩家${playerId}`;
     const arena = mapFromState(gameRef.current);
     const nextGame: GameState = {
       ...gameRef.current,
@@ -2208,7 +2208,7 @@ export default function Home() {
   }
 
   function createRoom() {
-    const hostName = nickname.trim().slice(0, 14) || "主机";
+    const hostName = nickname.trim().slice(0, 30) || "主机";
     const pickedMap = getMapById(selectedMapId);
     const trimmedCode = createMapCode.trim();
     const customCode = trimmedCode ? (decodeTileMapCode(trimmedCode) ? trimmedCode : null) : null;
@@ -2257,7 +2257,7 @@ export default function Home() {
         if (msg.type === "rename") {
           const pid = connToPlayerRef.current.get(conn.peer);
           if (!pid) return;
-          const safeName = msg.nickname.trim().slice(0, 14) || `玩家${pid}`;
+          const safeName = msg.nickname.trim().slice(0, 30) || `玩家${pid}`;
           const nextGame: GameState = {
             ...gameRef.current,
             players: gameRef.current.players.map((p) => (p.id === pid ? { ...p, name: safeName } : p)),
@@ -2278,7 +2278,7 @@ export default function Home() {
   }
 
   function joinRoom(targetRoomId?: string) {
-    const joinName = nickname.trim().slice(0, 14) || "玩家";
+    const joinName = nickname.trim().slice(0, 30) || "玩家";
     const roomTarget = (targetRoomId ?? roomId).trim();
     if (!roomTarget) {
       setStatus("请输入房间号");
@@ -2325,7 +2325,7 @@ export default function Home() {
           applyIncomingGuestState(msg.state);
         }
         if (msg.type === "reset") {
-          const refreshed = makeHostGame(nickname.trim().slice(0, 14) || "玩家", MAPS[0].id, null);
+          const refreshed = makeHostGame(nickname.trim().slice(0, 30) || "玩家", MAPS[0].id, null);
           gameRef.current = refreshed;
           setGame(refreshed);
         }
