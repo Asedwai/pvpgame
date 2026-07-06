@@ -777,3 +777,52 @@ Stage Summary:
 - AI 逻辑简化：随机移动 + 范围内攻击任何玩家。
 - 移除 targetId 锁定、desiredX、sameLevel、combo 系统。
 - lint 干净，编译通过。
+
+---
+Task ID: 41
+Agent: Z.ai Code (main)
+Task: 实现完整 AI 系统：平台图寻路 + 巡航/战斗状态机 + 连招系统。
+
+Work Log:
+- **平台图系统**（src/app/page.tsx）：
+  - `PlatformNode` 类型 + `buildPlatformGraph(platforms)`：构建平台图，判定同层/上层/下层可达性（跳跃高度 ≤141px，跳跃水平 ≤280px，冲刺跨隙 ≤374px）。
+  - `findPlatformPath(graph, from, to)`：BFS 最短路径。
+  - `findPlayerPlatform(player, graph)`：找玩家所在平台。
+  - `nearestPlatformEdge(player, platform)`：找最近平台边缘 + 方向。
+  - 平台图缓存（`aiGraphRef`），地图不变时复用。
+
+- **AI 状态机**（`aiStateRef` 重构）：
+  - `mode: "cruise" | "combat"` 两阶段。
+  - 巡航状态：cruiseTargetPlatform / cruiseTimer / patrolDir。
+  - 战斗状态：lockedTargetId / retargetTimer / attackIn / pushDir。
+  - 连招状态：combo / comboIn / needJump / jumpTriggered。
+  - 跳跃导航：jumpTargetX / jumpType / jumpNeedDash / jumpDashTriggered。
+
+- **巡航阶段**（`generateCruiseInput`）：
+  - 每 2-4s 随机选相邻平台作为巡航目标。
+  - `navigateToPlatform`：walk（同层走）/ jump（移动到起跳点→跳跃→空中保持方向）/ drop（走到边缘下落）。
+  - 长间隙（280-374px）空中冲刺（`needDash`）。
+  - 遇墙跳跃。随机巡逻。
+
+- **战斗阶段**（`generateCombatInput`）：
+  - 感知范围 400px 内切换战斗模式，600px 外脱离。
+  - 每 0.5-1s 重新锁定最近敌人。
+  - 推敌方向：朝敌人最近平台边缘。
+  - AI 站在敌人远离边缘侧，面朝边缘方向。
+  - 跨层寻路：平台图 BFS 找路径，逐段 navigateToPlatform。
+  - **连招系统**（按时序释放，间隔 ~50ms）：
+    - 敌人距边缘 ≤60px + K 好 → K（钩拉下平台）。
+    - 距边缘 ≤160px + K+J 好 → K→J（钩+拳击）。
+    - 距边缘 ≤280px + 三技能好 → 跳+K→J→L（完整空中连招，K 使敌人悬空，J 击退更远，L 追击）。
+    - 敌人不在边缘 → 普通拳/钩朝边缘推，持续推到边缘再触发连招。
+  - 连招全程 A/D 持续按住朝推敌方向。
+  - 攻击冷却 0.3-0.8s。
+
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 平台图 + BFS 寻路：AI 能跨平台移动（走/跳/冲刺/下落）。
+- 巡航：随机选目标平台，通过平台图导航到达。
+- 战斗：锁定敌人，推敌向边缘，按距离触发 K / K+J / 跳+K+J+L 连招。
+- 连招：跳→K（悬空）→J（击退）→L（追击），间隔 50ms，A/D 持续推。
+- lint 干净，编译通过。
