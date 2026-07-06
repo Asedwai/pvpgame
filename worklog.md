@@ -826,3 +826,18 @@ Stage Summary:
 - 战斗：锁定敌人，推敌向边缘，按距离触发 K / K+J / 跳+K+J+L 连招。
 - 连招：跳→K（悬空）→J（击退）→L（追击），间隔 50ms，A/D 持续推。
 - lint 干净，编译通过。
+
+---
+Task ID: 42
+Agent: Z.ai Code (main)
+Task: 修复 BUG：AI 与敌人同 y 不同 x 时方向一直改变且不攻击。
+
+Work Log:
+- 根因：战斗移动逻辑用 desiredX（站在敌人远离边缘侧）定位。移动到 desiredX 时设 input 朝 desiredX（背对敌人），攻击逻辑又设 input 朝 pushDir（朝敌人）→ 同帧 left+right 同时 true → AI 不动且方向抖动 → pickTarget 找不到目标 → 不攻击。
+- 修复（src/app/page.tsx generateCombatInput 同层移动）：移除 desiredX 定位逻辑。简化为：adx > PUNCH_RANGE*0.7 时朝敌人移动，否则面朝敌人（pushDir 方向）准备攻击。不再有方向冲突。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 根因：desiredX 定位与攻击方向冲突，同帧设 left+right。
+- 修复：移除 desiredX，直接朝敌人移动 + 面朝敌人攻击。
+- lint 干净，编译通过。

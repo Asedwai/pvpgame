@@ -2574,17 +2574,17 @@ export default function Home() {
       ? nearestPlatformEdge(enemy, graph[enemyPlatformId].platform).dist
       : Infinity;
 
-    // --- Movement: get to attack range, on the side away from the edge ---
+    // --- Movement: get to attack range ---
     if (ady < 60) {
-      // Same level — position to attack.
-      // AI should be on the opposite side of the push direction (push enemy toward edge).
-      const desiredSide = -st.pushDir; // AI stands opposite to push direction.
-      const desiredX = enemy.x + desiredSide * PUNCH_RANGE * 0.5;
-      if (Math.abs(ai.x - desiredX) > 10) {
-        if (desiredX > ai.x) input.right = true;
+      // Same level — move toward the enemy and face them.
+      // Don't use desiredX positioning — it causes direction conflicts.
+      // Simply approach the enemy; when in punch range, stop and attack.
+      if (adx > PUNCH_RANGE * 0.7) {
+        // Too far — move toward enemy.
+        if (dx > 0) input.right = true;
         else input.left = true;
       } else {
-        // In position — face the enemy (toward push direction).
+        // In range — face the enemy (toward push direction) to attack.
         if (st.pushDir > 0) input.right = true;
         else input.left = true;
       }
