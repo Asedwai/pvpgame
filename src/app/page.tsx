@@ -2889,6 +2889,27 @@ export default function Home() {
                   editorLastCellRef.current = null;
                 }}
                 className="absolute inset-0 cursor-crosshair bg-zinc-900"
+                style={{
+                  // Grid on the unscaled viewport so lines stay crisp at any zoom.
+                  // Line widths are integer px (no sub-pixel drift at edges).
+                  backgroundImage: [
+                    "linear-gradient(to right, rgba(255,255,255,0.32) 2px, transparent 2px)",
+                    "linear-gradient(to bottom, rgba(255,255,255,0.32) 2px, transparent 2px)",
+                    "linear-gradient(to right, rgba(255,255,255,0.16) 1px, transparent 1px)",
+                    "linear-gradient(to bottom, rgba(255,255,255,0.16) 1px, transparent 1px)",
+                    "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px)",
+                    "linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
+                  ].join(", "),
+                  backgroundSize: [
+                    `${EDITOR_CELL * 8 * editorZoom}px ${EDITOR_CELL * 8 * editorZoom}px`,
+                    `${EDITOR_CELL * 8 * editorZoom}px ${EDITOR_CELL * 8 * editorZoom}px`,
+                    `${EDITOR_CELL * 2 * editorZoom}px ${EDITOR_CELL * 2 * editorZoom}px`,
+                    `${EDITOR_CELL * 2 * editorZoom}px ${EDITOR_CELL * 2 * editorZoom}px`,
+                    `${EDITOR_CELL * editorZoom}px ${EDITOR_CELL * editorZoom}px`,
+                    `${EDITOR_CELL * editorZoom}px ${EDITOR_CELL * editorZoom}px`,
+                  ].join(", "),
+                  backgroundPosition: `${-editorPan.x * editorZoom}px ${-editorPan.y * editorZoom}px`,
+                }}
               >
                 {/* Tiles + grid (rendered in a zoom-scaled world layer, clipped
                     to the 512×512 map area so no grid shows outside the map) */}
@@ -2898,25 +2919,6 @@ export default function Home() {
                     width: `${EDITOR_GRID * EDITOR_CELL}px`,
                     height: `${EDITOR_GRID * EDITOR_CELL}px`,
                     transform: `translate(${-editorPan.x * editorZoom}px, ${-editorPan.y * editorZoom}px) scale(${editorZoom})`,
-                    // Layered grid: 1×1 (faint), 2×2 (medium), 8×8 (bold).
-                    // Stacked bottom-to-top so the bolder lines sit on top.
-                    backgroundImage: [
-                      "linear-gradient(to right, rgba(255,255,255,0.32) 2px, transparent 2px)",
-                      "linear-gradient(to bottom, rgba(255,255,255,0.32) 2px, transparent 2px)",
-                      "linear-gradient(to right, rgba(255,255,255,0.16) 1.5px, transparent 1.5px)",
-                      "linear-gradient(to bottom, rgba(255,255,255,0.16) 1.5px, transparent 1.5px)",
-                      "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px)",
-                      "linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)",
-                    ].join(", "),
-                    backgroundSize: [
-                      `${EDITOR_CELL * 8}px 100%`,
-                      `100% ${EDITOR_CELL * 8}px`,
-                      `${EDITOR_CELL * 2}px 100%`,
-                      `100% ${EDITOR_CELL * 2}px`,
-                      `${EDITOR_CELL}px 100%`,
-                      `100% ${EDITOR_CELL}px`,
-                    ].join(", "),
-                    backgroundPosition: "0 0",
                   }}
                 >
                   {editorTileEntries.map((cell) => (

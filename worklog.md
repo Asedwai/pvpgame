@@ -876,3 +876,21 @@ Stage Summary:
 - 根因：ResizeObserver effect 依赖 `[]` 不随 role 变化重新运行，cameraWidth 卡在默认值 980。
 - 修复：依赖改为 `[role]`，arena 渲染后正确测量宽度。
 - lint 干净，编译通过。
+
+---
+Task ID: 45
+Agent: Z.ai Code (main)
+Task: 修复 BUG：地图编辑器右下角网格线偏移。
+
+Work Log:
+- 根因：网格用 background-gradient 渲染在 world layer（`transform: scale(zoom)` 缩放）。线宽 2px/1.5px/1px 在 scale 后变成非整数像素（如 2*1.9=3.8px），浏览器子像素渲染在远离原点处（右下角）累积误差，导致网格线与 tile 明显偏移。
+- 修复（src/app/page.tsx）：
+  - 网格从 world layer 移到 viewport div（不缩放），用 `backgroundSize: cell*zoom` 和 `backgroundPosition: -pan*zoom` 计算屏幕像素精确位置。
+  - 线宽改为整数 px（2px/1px/1px），不经过 scale，无子像素漂移。
+  - world layer 仅渲染 tiles，不再有背景渐变。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 网格移到 unscaled viewport，用 zoom 缩放 backgroundSize，线宽整数 px。
+- 不再有子像素漂移，右下角网格对齐。
+- lint 干净，编译通过。
