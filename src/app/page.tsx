@@ -2195,20 +2195,14 @@ export default function Home() {
   }
 
   // Generate an AI's input + queued skill presses for one simulation step.
-  // The AI only targets human players (not other AI), and has human-like
-  // reaction delays: it re-locks a target every ~0.5s and waits before
-  // attacking again. When face-to-face with all skills ready it fires the
-  // K-J-L combo; if L is on cooldown it falls back to K-J. It also avoids
-  // hovering directly above/below the target.
+  // Simple behavior: random movement, and attack any player (human or AI)
+  // that enters attack range.
   function generateAiInput(ai: PlayerState, players: PlayerState[], map: ArenaMap, dt: number): { input: InputState; presses: SkillPress[] } {
     const input = initialInput();
     const presses: SkillPress[] = [];
     if (ai.stunLeft > 0 || ai.dashLeft > 0) return { input, presses };
 
-    // Human players only (id 1 = host, guest ids are not in aiPlayerIdsRef).
-    const humans = players.filter((p) => p.id !== ai.id && !aiPlayerIdsRef.current.has(p.id));
-
-    // Per-AI reaction state.
+    // Per-AI state for movement direction timer and attack cooldown.
     let st = aiStateRef.current.get(ai.id);
     if (!st) {
       st = { targetId: null, retargetIn: 0, attackIn: 0, combo: [], comboIn: 0 };
@@ -2216,126 +2210,73 @@ export default function Home() {
     }
     st.retargetIn -= dt;
     st.attackIn -= dt;
-    st.comboIn -= dt;
 
-    // Always target the nearest human player (re-evaluate every frame so the
-    // AI switches to whoever is closest, not locked to an old target).
-    let target: PlayerState | null = null;
-    let bestDist = Infinity;
-    for (const p of humans) {
-      const d = Math.abs(p.x - ai.x) + Math.abs(p.y - ai.y);
-      if (d < bestDist) {
-        bestDist = d;
-        target = p;
-      }
+    // --- Random movement ---
+    // Pick a random direction every 0.5-1.5s and stick with it.
+    if (st.retargetIn <= 0) {
+      st.retargetIn = 0.5 + Math.random() * 1.0;
+      // 0 = left, 1 = right, 2 = stop
+      st.targetId = Math.floor(Math.random() * 3);
     }
-    if (!target) return { input, presses };
-    st.targetId = target.id;
+    const moveDir = st.targetId;
+    if (moveDir === 0) input.left = true;
+    else if (moveDir === 1) input.right = true;
 
-    const dx = target.x - ai.x;
-    const adx = Math.abs(dx);
-    const dy = target.y - ai.y;
-    const ady = Math.abs(dy);
+    // Jump randomly when grounded (to navigate platforms).
+    if (ai.onGround && Math.random() < 0.02) input.jump = true;
 
-    // --- Pathfinding: reach the target's y level (same platform height) ---
-    // The AI tries to be on the same platform as the target, then move
-    // close enough to attack (within punch range).
-
-    // Same y level? (within one player height — i.e. on the same platform)
-    const sameLevel = ady < PLAYER_H * 0.6;
-
-    if (sameLevel) {
-      if (adx > PUNCH_RANGE * 0.5) {
-        // Far from target: move toward it.
-        if (dx > 0) input.right = true;
-        else input.left = true;
-      } else {
-        // Close enough to attack: face the target (set input toward it so
-        // the physics step updates face for pickTarget).
-        if (dx > 0) input.right = true;
-        else input.left = true;
-      }
-      // Jump only if blocked by a wall ahead.
-      if (ai.onGround) {
-        const dir = dx >= 0 ? 1 : -1;
+    // Jump if blocked by a wall ahead.
+    if (ai.onGround) {
+      const dir = input.right ? 1 : input.left ? -1 : 0;
+      if (dir !== 0) {
         const aheadX = ai.x + (dir > 0 ? PLAYER_W + 4 : -4);
         const blockedAhead = map.platforms.some((p) =>
           aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
-        if (blockedAhead && Math.random() < 0.2) input.jump = true;
+        if (blockedAhead) input.jump = true;
       }
-    } else {
-      // Different level: navigate toward the target's platform.
-      if (adx > 12) {
-        if (dx > 0) input.right = true;
-        else input.left = true;
-      }
-      if (ai.onGround) {
-        if (dy < -30) {
-          // Target is above — jump to reach higher ground.
-          input.jump = true;
-        } else if (dy > 30) {
-          // Target is below — walk off the edge toward the target.
-          const dir = dx >= 0 ? 1 : -1;
-          const aheadX = ai.x + (dir > 0 ? PLAYER_W + 4 : -4);
-          const blockedAhead = map.platforms.some((p) =>
-            aheadX < p.x + p.w && aheadX + 2 > p.x && ai.y + PLAYER_H > p.y + 2 && ai.y < p.y + p.h - 2);
-          if (blockedAhead && Math.random() < 0.15) input.jump = true;
+    }
+
+    // --- Attack: when any other player is in range, use an available skill ---
+    if (st.attackIn <= 0) {
+      // Find the nearest other player (human or AI) in attack range.
+      let nearest: PlayerState | null = null;
+      let nearestDist = Infinity;
+      for (const p of players) {
+        if (p.id === ai.id) continue;
+        const adx = Math.abs(p.x - ai.x);
+        const ady = Math.abs(p.y - ai.y);
+        if (adx > HOOK_RANGE || ady > 80) continue;
+        const d = adx + ady;
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearest = p;
         }
       }
-    }
 
-    // --- Combo system ---
-    // Drain an in-progress combo one press at a time (each on its own tick so
-    // cooldowns apply between hits).
-    if (st.combo.length > 0) {
-      if (st.comboIn <= 0) {
-        presses.push(st.combo.shift()!);
-        st.comboIn = 0.12; // small gap between combo hits
-      }
-      return { input, presses };
-    }
+      if (nearest) {
+        const ndx = nearest.x - ai.x;
+        const adx = Math.abs(ndx);
+        // Face the nearest player so pickTarget can find them.
+        if (ndx > 0) input.right = true;
+        else input.left = true;
 
-    // Start a new combo when the reaction timer allows and roughly same level.
-    // Use a generous vertical tolerance so the AI attacks when in range even
-    // if not perfectly aligned (pickTarget allows 56px vertical for punch).
-    if (st.attackIn <= 0 && ady < 60) {
-      const allReady = ai.hookCd <= 0 && ai.punchCd <= 0 && ai.dashCd <= 0;
-      const kjReady = ai.hookCd <= 0 && ai.punchCd <= 0;
-
-      // Face-to-face: close horizontal range, same level. The AI's input
-      // already nudges it to face the target (set above), so pickTarget in
-      // processCombat will find the target after the physics step updates face.
-      const faceToFace = adx < PUNCH_RANGE && ady < 50;
-
-      if (faceToFace && allReady) {
-        // K-J-L combo (hook → punch → dash).
-        st.combo = ["hook", "punch", "dash"];
-        st.comboIn = 0;
-        st.attackIn = 0.5 + Math.random() * 0.3;
-        presses.push(st.combo.shift()!);
-        st.comboIn = 0.12;
-      } else if (faceToFace && kjReady) {
-        // K-J combo (hook → punch), L on cooldown.
-        st.combo = ["hook", "punch"];
-        st.comboIn = 0;
-        st.attackIn = 0.4 + Math.random() * 0.3;
-        presses.push(st.combo.shift()!);
-        st.comboIn = 0.12;
-      } else if (st.attackIn <= 0) {
-        // Single attacks when not face-to-face (combo not ready).
-        if (adx < PUNCH_RANGE && ady < 60 && ai.punchCd <= 0) {
+        // Use whichever skill is ready and in range.
+        if (adx < PUNCH_RANGE && ai.punchCd <= 0) {
           presses.push("punch");
-          st.attackIn = 0.2 + Math.random() * 0.2;
-        } else if (adx < HOOK_RANGE && adx > PUNCH_RANGE && ady < 80 && ai.hookCd <= 0 && Math.random() < 0.5) {
+          st.attackIn = 0.3 + Math.random() * 0.3;
+        } else if (ai.hookCd <= 0) {
           presses.push("hook");
+          st.attackIn = 0.4 + Math.random() * 0.3;
+        } else if (adx < PUNCH_RANGE && ai.punchCd <= 0) {
+          presses.push("punch");
           st.attackIn = 0.3 + Math.random() * 0.3;
         }
-      }
-    }
 
-    // Dash toward the target occasionally when far and cooldown ready.
-    if (adx > 200 && ai.dashCd <= 0 && Math.random() < 0.03) {
-      presses.push("dash");
+        // Dash occasionally when a player is in range.
+        if (ai.dashCd <= 0 && Math.random() < 0.1) {
+          presses.push("dash");
+        }
+      }
     }
 
     return { input, presses };

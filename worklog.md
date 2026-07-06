@@ -760,3 +760,20 @@ Stage Summary:
 - 抖动：移除 desiredX，直接朝目标移动。
 - 技能：缩短 attackIn（连招 0.5-0.8s，单发 0.2-0.6s），更频繁攻击。
 - lint 干净，编译通过。
+
+---
+Task ID: 40
+Agent: Z.ai Code (main)
+Task: 重构 AI 逻辑：随机移动 + 攻击范围内出现玩家或 AI 时攻击。
+
+Work Log:
+- 完全重写 `generateAiInput`（src/app/page.tsx），移除目标锁定/寻路/连招系统：
+  - **随机移动**：每 0.5-1.5s 随机选方向（左/右/停），遇墙跳跃，偶发随机跳跃（2% 概率）。
+  - **攻击**：每帧扫描所有其他玩家（人类+AI），找攻击范围内（adx<HOOK_RANGE 且 ady<80）最近的。面朝该玩家，优先出拳（adx<PUNCH_RANGE 且 punchCd 好），否则出钩（hookCd 好）。攻击冷却 0.3-0.7s。范围内偶发冲刺（10%）。
+  - 不再区分人类/AI 目标，不再寻路，不再连招。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- AI 逻辑简化：随机移动 + 范围内攻击任何玩家。
+- 移除 targetId 锁定、desiredX、sameLevel、combo 系统。
+- lint 干净，编译通过。
