@@ -894,3 +894,23 @@ Stage Summary:
 - 网格移到 unscaled viewport，用 zoom 缩放 backgroundSize，线宽整数 px。
 - 不再有子像素漂移，右下角网格对齐。
 - lint 干净，编译通过。
+
+---
+Task ID: 46
+Agent: Z.ai Code (main)
+Task: 移除游戏界面文字 + Tab 排行榜（名字/击杀/死亡/积分）。
+
+Work Log:
+- **PlayerState 新增字段**：`deaths: number`、`points: number`。`makePlayer` 初始化为 0。
+- **simulate 函数**：追踪死亡（`deathsByPlayer`），每次玩家死亡 +1 deaths，击杀者 +1 score +100 points。`killerId !== null` 即死亡（含自杀）。
+- **排行榜排序**：按 `points` 降序（原按 `score`）。
+- **Tab 键**：`showLeaderboard` 状态，keydown Tab 切换。输入框中不触发。
+- **游戏界面清理**：移除所有文字（排行榜行、操作提示、冷却、计分规则、地图名、死亡说明）。仅保留 arena 框 + 比赛结束覆盖层（含地图选择/重新开始）+ Tab 排行榜覆盖层。
+- **排行榜表格**：# / 名字 / 击杀 / 死亡 / 积分，当前玩家高亮琥珀色。覆盖在 arena 上，半透明黑色背景。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 游戏界面仅 arena + 覆盖层，无常驻文字。
+- Tab 切换排行榜表格（名字/击杀/死亡/积分，按积分排序，100分/杀）。
+- 比赛结束覆盖层保留地图选择 + 重新开始。
+- lint 干净，编译通过。

@@ -51,6 +51,8 @@ type PlayerState = {
   dashCd: number;
   dashLeft: number;
   dashHeld: boolean;
+  deaths: number;
+  points: number;
 };
 
 type GameState = {
@@ -735,6 +737,8 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
     dashCd: 0,
     dashLeft: 0,
     dashHeld: false,
+    deaths: 0,
+    points: 0,
   };
 }
 
@@ -1403,11 +1407,16 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
   const prevPosById = new Map(next.players.map((p) => [p.id, { x: p.x, y: p.y }]));
 
   const killsByPlayer: Record<number, number> = {};
+  const deathsByPlayer: Record<number, number> = {};
 
   for (const pl of next.players) {
     const killerId = updatePlayerPhysics(pl, inputs[pl.id] ?? initialInput(), dt, map);
-    if (killerId && killerId !== pl.id) {
-      killsByPlayer[killerId] = (killsByPlayer[killerId] ?? 0) + 1;
+    if (killerId !== null) {
+      // pl died — increment deaths.
+      deathsByPlayer[pl.id] = (deathsByPlayer[pl.id] ?? 0) + 1;
+      if (killerId !== pl.id) {
+        killsByPlayer[killerId] = (killsByPlayer[killerId] ?? 0) + 1;
+      }
     }
   }
 
@@ -1419,10 +1428,17 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
 
   resolvePlayerCollisions(next.players, map, prevPosById);
 
-  if (Object.keys(killsByPlayer).length > 0) {
+  if (Object.keys(killsByPlayer).length > 0 || Object.keys(deathsByPlayer).length > 0) {
     next.players = next.players.map((pl) => {
-      const gain = killsByPlayer[pl.id] ?? 0;
-      return gain > 0 ? { ...pl, score: pl.score + gain } : pl;
+      const kills = killsByPlayer[pl.id] ?? 0;
+      const deaths = deathsByPlayer[pl.id] ?? 0;
+      if (kills === 0 && deaths === 0) return pl;
+      return {
+        ...pl,
+        score: pl.score + kills,
+        deaths: pl.deaths + deaths,
+        points: pl.points + kills * 100,
+      };
     });
 
     const winner = next.players.find((p) => p.score >= SCORE_TO_WIN);
@@ -1556,6 +1572,7 @@ export default function Home() {
     viewY: 0,
   }));
   const [cameraWidth, setCameraWidth] = useState(CAMERA_DEFAULT_VIEW_WIDTH);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
 
   const peerRef = useRef<Peer | null>(null);
   const connRef = useRef<DataConnection | null>(null);
@@ -1869,13 +1886,26 @@ export default function Home() {
     const resetInput = () => {
       localInputRef.current = initialInput();
     };
+    // Tab toggles the leaderboard overlay (only in-game).
+    const onTab = (ev: KeyboardEvent) => {
+      if (ev.code !== "Tab") return;
+      const target = ev.target as HTMLElement | null;
+      const isTypingTarget =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (isTypingTarget) return;
+      if (role === "menu") return;
+      ev.preventDefault();
+      if (ev.type === "keydown") setShowLeaderboard((v) => !v);
+    };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
+    window.addEventListener("keydown", onTab);
     window.addEventListener("blur", resetInput);
     document.addEventListener("visibilitychange", resetInput);
     return () => {
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
+      window.removeEventListener("keydown", onTab);
       window.removeEventListener("blur", resetInput);
       document.removeEventListener("visibilitychange", resetInput);
     };
@@ -2395,7 +2425,7 @@ export default function Home() {
     [activeGame.players, activeGame.winnerId],
   );
   const leaderboard = useMemo(
-    () => activeGame.players.slice().sort((a, b) => (b.score !== a.score ? b.score - a.score : a.id - b.id)),
+    () => activeGame.players.slice().sort((a, b) => (b.points !== a.points ? b.points - a.points : a.id - b.id)),
     [activeGame.players],
   );
   function exportEditorCode() {
@@ -3000,15 +3030,6 @@ export default function Home() {
         )}
         {role !== "menu" && (
           <>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-200">
-              <span className="font-semibold text-zinc-100">击杀排行榜:</span>
-              {leaderboard.map((p, idx) => (
-                <div key={p.id} className={p.id === myPlayerId ? "text-amber-300" : "text-zinc-200"}>
-                  #{idx + 1} {p.name}(P{p.id}) {p.score}
-                </div>
-              ))}
-            </div>
-
             <div ref={arenaRef} className="relative h-[560px] w-full overflow-hidden rounded-md border border-zinc-800 bg-zinc-900">
               <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(14,22,40,0.8),rgba(10,10,10,0.6))]" />
 
@@ -3071,18 +3092,61 @@ export default function Home() {
                 <div className="absolute inset-0 flex items-center justify-center bg-black/55 text-center">
                   <div className="space-y-2">
                     <div className="text-3xl font-bold text-amber-300">{winner ? `${winner.name} 获胜` : "对局结束"}</div>
-                    <div className="text-sm text-zinc-200">已达到 {SCORE_TO_WIN} 击杀</div>
                     {role === "host" ? (
-                      <div className="text-sm text-zinc-300">房主可在上方选择地图后重新开始</div>
-                    ) : (
-                      <div className="text-sm text-zinc-300">等待房主选择地图并开新局</div>
-                    )}
+                      <div className="flex items-center justify-center gap-2 pt-2">
+                        <select
+                          value={selectedMapId}
+                          onChange={(e) => setSelectedMapId(e.target.value)}
+                          className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 outline-none ring-1 ring-zinc-700 focus:ring-zinc-500"
+                        >
+                          {MAPS.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          onClick={() => startMatchWithMap(selectedMapId)}
+                          className="bg-amber-500 text-zinc-950 hover:bg-amber-400"
+                          size="sm"
+                        >
+                          重新开始
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+              {showLeaderboard && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/70">
+                  <div className="min-w-[400px] rounded-md border border-zinc-700 bg-zinc-950/95 p-4">
+                    <div className="mb-3 text-center text-sm text-zinc-400">按 Tab 关闭</div>
+                    <table className="w-full text-sm text-zinc-200">
+                      <thead>
+                        <tr className="border-b border-zinc-700 text-zinc-400">
+                          <th className="px-3 py-1 text-left">#</th>
+                          <th className="px-3 py-1 text-left">名字</th>
+                          <th className="px-3 py-1 text-right">击杀</th>
+                          <th className="px-3 py-1 text-right">死亡</th>
+                          <th className="px-3 py-1 text-right">积分</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leaderboard.map((p, idx) => (
+                          <tr key={p.id} className={p.id === myPlayerId ? "text-amber-300" : ""}>
+                            <td className="px-3 py-1">{idx + 1}</td>
+                            <td className="px-3 py-1">{p.name}</td>
+                            <td className="px-3 py-1 text-right">{p.score}</td>
+                            <td className="px-3 py-1 text-right">{p.deaths}</td>
+                            <td className="px-3 py-1 text-right">{p.points}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               )}
             </div>
-
-            <div className="text-sm text-zinc-400">掉出地图或碰到尖刺会重生，被你在 4 秒内击中过的玩家死亡会计入你的击杀。</div>
           </>
         )}
       </div>
