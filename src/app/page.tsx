@@ -63,8 +63,10 @@ type GameState = {
   winnerId: number | null;
   players: PlayerState[];
   // Points mode fields (only used by wide_void_points map).
-  gameTimer: number;          // seconds remaining (counts down from 1200).
-  flagZoneId: number;         // current flag platform zone index (0-8), -1 = none.
+  gameTimer: number;          // seconds remaining (counts down from gameDuration).
+  gameDuration: number;       // total game duration in seconds (0 = unlimited for non-points mode).
+  targetScore: number;        // score needed to win (0 = no score limit).
+  flagZoneId: number;         // current flag platform zone index, -1 = none.
   flagSwitchIn: number;       // seconds until next flag switch.
   flagHolderId: number | null; // player id currently holding the flag, null if contested/empty.
   flagHoldTimer: number;      // seconds the holder has been alone on the flag platform.
@@ -162,7 +164,7 @@ const FLAG_ZONES: Platform[] = [
 const POINTS_GAME_DURATION = 1200; // 20 minutes in seconds
 const FLAG_SWITCH_INTERVAL = 90;  // seconds between flag switches
 const FLAG_HOLD_TIME = 3;         // seconds to hold flag alone for +50 points
-const FLAG_HOLD_REWARD = 50;      // points awarded per successful hold
+const FLAG_HOLD_REWARD = 25;      // points awarded per successful hold
 
 const CAMERA_DEFAULT_VIEW_WIDTH = 980;
 const CAMERA_MAX_SPEED = 860;
@@ -678,7 +680,7 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
   };
 }
 
-function makeHostGame(hostName: string, mapId: string, customMapCode: string | null = null): GameState {
+function makeHostGame(hostName: string, mapId: string, customMapCode: string | null = null, gameDuration = 1200, targetScore = 5000): GameState {
   const arena = customMapCode ? buildArenaMapFromTileCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
   const isPointsMode = mapId === "wide_void_points";
   return {
@@ -687,9 +689,11 @@ function makeHostGame(hostName: string, mapId: string, customMapCode: string | n
     matchEnded: false,
     winnerId: null,
     players: [makePlayer(1, hostName, mapId, arena)],
-    gameTimer: isPointsMode ? 1200 : 0,
-    flagZoneId: isPointsMode ? Math.floor(Math.random() * 9) : -1,
-    flagSwitchIn: 90,
+    gameTimer: isPointsMode ? gameDuration : 0,
+    gameDuration: isPointsMode ? gameDuration : 0,
+    targetScore: isPointsMode ? targetScore : 0,
+    flagZoneId: isPointsMode ? Math.floor(Math.random() * FLAG_ZONES.length) : -1,
+    flagSwitchIn: FLAG_SWITCH_INTERVAL,
     flagHolderId: null,
     flagHoldTimer: 0,
   };
@@ -1377,6 +1381,8 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
     winnerId: state.winnerId,
     players: state.players.map((p) => ({ ...p })),
     gameTimer: state.gameTimer,
+    gameDuration: state.gameDuration,
+    targetScore: state.targetScore,
     flagZoneId: state.flagZoneId,
     flagSwitchIn: state.flagSwitchIn,
     flagHolderId: state.flagHolderId,
@@ -1433,9 +1439,19 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
   if (isPointsMode && !next.matchEnded) {
     // Countdown game timer.
     next.gameTimer = Math.max(0, next.gameTimer - dt);
-    if (next.gameTimer <= 0) {
+
+    // Check target score win.
+    if (next.targetScore > 0) {
+      const scoreWinner = next.players.find((p) => p.points >= next.targetScore);
+      if (scoreWinner) {
+        next.matchEnded = true;
+        next.winnerId = scoreWinner.id;
+      }
+    }
+
+    // Check time limit.
+    if (!next.matchEnded && next.gameTimer <= 0) {
       next.matchEnded = true;
-      // Winner = highest points.
       let bestPoints = -1;
       let bestId: number | null = null;
       for (const pl of next.players) {
@@ -1601,6 +1617,11 @@ export default function Home() {
   const [roomList, setRoomList] = useState<RoomListEntry[]>([]);
   const [selectedMapId, setSelectedMapId] = useState(MAPS[0].id);
   const [createMapCode, setCreateMapCode] = useState("");
+  // Points mode settings (game time + target score).
+  const [gameDurationOption, setGameDurationOption] = useState("20");
+  const [gameDurationCustom, setGameDurationCustom] = useState("");
+  const [targetScoreOption, setTargetScoreOption] = useState("5000");
+  const [targetScoreCustom, setTargetScoreCustom] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorMapName, setEditorMapName] = useState("我的地图");
   const [editorCodeInput, setEditorCodeInput] = useState("");
@@ -2324,7 +2345,20 @@ export default function Home() {
     setRoomId(id);
     setStatus("正在创建房间...");
 
-    const fresh = makeHostGame(hostName, pickedMap.id, customCode);
+    // Resolve game duration and target score for points mode.
+    const isPointsMap = pickedMap.id === "wide_void_points";
+    let gDuration = 1200;
+    let tScore = 5000;
+    if (isPointsMap) {
+      gDuration = gameDurationOption === "custom"
+        ? Math.max(1, parseInt(gameDurationCustom) || 1) * 60
+        : parseInt(gameDurationOption) * 60;
+      tScore = targetScoreOption === "custom"
+        ? Math.max(1, parseInt(targetScoreCustom) || 1)
+        : parseInt(targetScoreOption);
+    }
+
+    const fresh = makeHostGame(hostName, pickedMap.id, customCode, gDuration, tScore);
     gameRef.current = fresh;
     setGame(fresh);
     // Snap camera to the player's initial position (avoid pan from x=0).
@@ -2469,13 +2503,18 @@ export default function Home() {
       return fresh;
     });
     const isPointsMode = chosenMap.id === "wide_void_points";
+    // Reuse previous settings or defaults.
+    const prevDur = gameRef.current.gameDuration || POINTS_GAME_DURATION;
+    const prevScore = gameRef.current.targetScore || 5000;
     const nextGame: GameState = {
       mapId: chosenMap.id,
       customMapCode: null,
       matchEnded: false,
       winnerId: null,
       players: refreshedPlayers,
-      gameTimer: isPointsMode ? POINTS_GAME_DURATION : 0,
+      gameTimer: isPointsMode ? prevDur : 0,
+      gameDuration: isPointsMode ? prevDur : 0,
+      targetScore: isPointsMode ? prevScore : 0,
       flagZoneId: isPointsMode ? Math.floor(Math.random() * FLAG_ZONES.length) : -1,
       flagSwitchIn: FLAG_SWITCH_INTERVAL,
       flagHolderId: null,
@@ -2866,6 +2905,52 @@ export default function Home() {
                 </option>
               ))}
             </select>
+            {/* Points mode settings (only for wide_void_points) */}
+            {selectedMapId === "wide_void_points" && (
+              <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+                <span className="text-zinc-400">游戏时间：</span>
+                <select
+                  value={gameDurationOption}
+                  onChange={(e) => setGameDurationOption(e.target.value)}
+                  className={mapSelectClass}
+                >
+                  <option value="1">1 分钟</option>
+                  <option value="2">2 分钟</option>
+                  <option value="5">5 分钟</option>
+                  <option value="10">10 分钟</option>
+                  <option value="20">20 分钟</option>
+                  <option value="custom">自定义</option>
+                </select>
+                {gameDurationOption === "custom" && (
+                  <Input
+                    value={gameDurationCustom}
+                    onChange={(e) => setGameDurationCustom(e.target.value)}
+                    placeholder="分钟"
+                    className="max-w-[80px] bg-zinc-900 text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
+                  />
+                )}
+                <span className="ml-4 text-zinc-400">目标分数：</span>
+                <select
+                  value={targetScoreOption}
+                  onChange={(e) => setTargetScoreOption(e.target.value)}
+                  className={mapSelectClass}
+                >
+                  <option value="1000">1000</option>
+                  <option value="2000">2000</option>
+                  <option value="5000">5000</option>
+                  <option value="10000">10000</option>
+                  <option value="custom">自定义</option>
+                </select>
+                {targetScoreOption === "custom" && (
+                  <Input
+                    value={targetScoreCustom}
+                    onChange={(e) => setTargetScoreCustom(e.target.value)}
+                    placeholder="分数"
+                    className="max-w-[100px] bg-zinc-900 text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
+                  />
+                )}
+              </div>
+            )}
             <Button
               onClick={createRoom}
               className="bg-emerald-500 text-white hover:bg-emerald-400"
