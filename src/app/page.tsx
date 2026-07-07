@@ -53,6 +53,7 @@ type PlayerState = {
   dashHeld: boolean;
   deaths: number;
   points: number;
+  respawnWait: number; // seconds until respawn is complete; player is frozen during this.
 };
 
 type GameState = {
@@ -150,6 +151,7 @@ const FLAG_ZONES: Platform[] = [
   { x: 560, y: 400, w: 160, h: 16 },    // platform 5 (full)
   { x: 980, y: 380, w: 180, h: 16 },    // platform 6 (full)
   { x: 1360, y: 340, w: 180, h: 16 },   // platform 7 (full)
+  { x: 1760, y: 300, w: 180, h: 16 },   // platform 8 (full)
   { x: 2160, y: 360, w: 180, h: 16 },   // platform 9 (full)
   { x: 2500, y: 420, w: 140, h: 16 },   // platform 10 (full)
   { x: 560, y: 500, w: 160, h: 20 },    // platform 1, x=560~720
@@ -672,6 +674,7 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
     dashHeld: false,
     deaths: 0,
     points: 0,
+    respawnWait: 0,
   };
 }
 
@@ -710,6 +713,7 @@ function respawnPlayer(player: PlayerState, map: ArenaMap) {
   player.lastHitBy = null;
   player.lastHitLeft = 0;
   player.respawnTick += 1;
+  player.respawnWait = 3; // 3-second respawn delay
   player.punchHeld = false;
   player.hookHeld = false;
   player.hookPullLeft = 0;
@@ -834,6 +838,7 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
   player.jumpBufferLeft = Math.max(0, player.jumpBufferLeft - dt);
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.dashLeft = Math.max(0, player.dashLeft - dt);
+  player.respawnWait = Math.max(0, player.respawnWait - dt);
   if (player.lastHitLeft <= 0) {
     player.lastHitBy = null;
   }
@@ -841,6 +846,14 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
   // A dash that ran out naturally starts its cooldown now.
   if (wasDashing && player.dashLeft <= 0) {
     player.dashCd = DASH_COOLDOWN;
+  }
+
+  // During respawn wait, the player is frozen (no movement, no gravity, no input).
+  if (player.respawnWait > 0) {
+    player.vx = 0;
+    player.vy = 0;
+    player.onGround = false;
+    return null;
   }
 
   const isDashing = player.dashLeft > 0;
@@ -1039,7 +1052,7 @@ function processCombat(actor: PlayerState, players: PlayerState[], input: InputS
   actor.hookHeld = input.hook;
   actor.dashHeld = input.dash;
 
-  if (actor.stunLeft > 0) return;
+  if (actor.stunLeft > 0 || actor.respawnWait > 0) return;
 
   // Using another skill interrupts an active dash (and starts its cooldown).
   if (actor.dashLeft > 0 && (wantsPunch || wantsHook)) {
