@@ -3256,6 +3256,40 @@ export default function Home() {
                   </div>
                 </div>
               )}
+              {/* Skill cooldown indicators (bottom-left, fan-style like 造梦西游) */}
+              {localSelf && localSelf.respawnWait <= 0 && !activeGame.matchEnded && (() => {
+                const skills = [
+                  { name: "J", label: "拳", cd: localSelf.punchCd, max: PUNCH_COOLDOWN, color: "#f43f5e" },
+                  { name: "K", label: "钩", cd: localSelf.hookCd, max: HOOK_COOLDOWN, color: "#06b6d4" },
+                  { name: "L", label: "冲", cd: localSelf.dashCd, max: DASH_COOLDOWN, color: "#a855f7" },
+                ];
+                return (
+                  <div className="absolute bottom-2 left-2 flex gap-2">
+                    {skills.map((s) => {
+                      const ratio = s.cd <= 0 ? 0 : Math.min(1, s.cd / s.max);
+                      return (
+                        <div key={s.name} className="relative h-12 w-12 overflow-hidden rounded-md border border-zinc-600 bg-zinc-900">
+                          {/* Base icon */}
+                          <div className="absolute inset-0 flex items-center justify-center text-lg font-bold" style={{ color: s.color, opacity: s.cd <= 0 ? 1 : 0.4 }}>
+                            {s.label}
+                          </div>
+                          {/* Key hint */}
+                          <div className="absolute bottom-0 right-0.5 text-[9px] text-zinc-500">{s.name}</div>
+                          {/* Cooldown fan overlay — gray radial sweep from top */}
+                          {ratio > 0 && (
+                            <div
+                              className="absolute inset-0"
+                              style={{
+                                background: `conic-gradient(from 0deg, rgba(0,0,0,0.6) ${ratio * 360}deg, transparent ${ratio * 360}deg)`,
+                              }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </>
         )}
