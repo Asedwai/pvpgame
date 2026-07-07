@@ -162,7 +162,7 @@ const FLAG_ZONES: Platform[] = [
 const POINTS_GAME_DURATION = 1200; // 20 minutes in seconds
 const FLAG_SWITCH_INTERVAL = 90;  // seconds between flag switches
 const FLAG_HOLD_TIME = 5;         // seconds to hold flag alone for +20 points
-const FLAG_HOLD_REWARD = 20;      // points awarded per successful hold
+const FLAG_HOLD_REWARD = 50;      // points awarded per successful hold
 
 const CAMERA_DEFAULT_VIEW_WIDTH = 980;
 const CAMERA_MAX_SPEED = 860;
@@ -698,7 +698,7 @@ function makeHostGame(hostName: string, mapId: string, customMapCode: string | n
 // Start the respawn wait phase: player is hidden and frozen for RESPAWN_WAIT
 // seconds. The actual position teleport happens in finishRespawn once the
 // timer expires.
-const RESPAWN_WAIT = 3;
+const RESPAWN_WAIT = 1.5;
 
 function startRespawn(player: PlayerState) {
   player.respawnWait = RESPAWN_WAIT;
@@ -2110,9 +2110,13 @@ export default function Home() {
           let nextViewY = prev.viewY;
           if (me) {
             const targetViewY = clampViewY(me.y + PLAYER_H / 2 - ARENA_HEIGHT / 2, map, ARENA_HEIGHT);
-            // Snap the camera when the local player just respawned so we don't
-            // smoothly pan across the whole arena from the death location.
-            if (me.respawnTick !== lastRespawnTickRef.current) {
+            // During respawn wait, the player is at (-9999,-9999) — don't move
+            // the camera at all, keep it where it was.
+            if (me.respawnWait > 0) {
+              nextView = prev.viewX;
+              nextViewY = prev.viewY;
+            } else if (me.respawnTick !== lastRespawnTickRef.current) {
+              // Respawn just finished — snap the camera to the new position.
               lastRespawnTickRef.current = me.respawnTick;
               nextView = clampView(me.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
               nextViewY = targetViewY;
@@ -2191,8 +2195,12 @@ export default function Home() {
         let nextView = prev.viewX;
         let nextViewY = prev.viewY;
         const meY = meServer?.y;
-        if (meServer && meServer.respawnTick !== lastRespawnTickRef.current) {
-          // Snap the camera on respawn for the guest too.
+        if (meServer && meServer.respawnWait > 0) {
+          // During respawn wait — keep camera where it is.
+          nextView = prev.viewX;
+          nextViewY = prev.viewY;
+        } else if (meServer && meServer.respawnTick !== lastRespawnTickRef.current) {
+          // Respawn just finished — snap the camera to the new position.
           lastRespawnTickRef.current = meServer.respawnTick;
           nextView = clampView(meServer.x + PLAYER_W / 2 - cameraWidth / 2, map.width, cameraWidth);
           if (meY !== undefined) nextViewY = clampViewY(meY + PLAYER_H / 2 - ARENA_HEIGHT / 2, map, ARENA_HEIGHT);
@@ -2319,7 +2327,12 @@ export default function Home() {
     const fresh = makeHostGame(hostName, pickedMap.id, customCode);
     gameRef.current = fresh;
     setGame(fresh);
-    setRenderFrame({ visualPlayers: toVisualPlayers(fresh.players), viewX: 0, viewY: 0 });
+    // Snap camera to the player's initial position (avoid pan from x=0).
+    const initArena = mapFromState(fresh);
+    const initPlayer = fresh.players[0];
+    const initViewX = clampView(initPlayer.x + PLAYER_W / 2 - cameraWidth / 2, initArena.width, cameraWidth);
+    const initViewY = clampViewY(initPlayer.y + PLAYER_H / 2 - ARENA_HEIGHT / 2, initArena, ARENA_HEIGHT);
+    setRenderFrame({ visualPlayers: toVisualPlayers(fresh.players), viewX: initViewX, viewY: initViewY });
     setMyPlayerId(1);
     setRole("host");
     void publishRoomSnapshot(id);
@@ -2470,7 +2483,12 @@ export default function Home() {
     };
     gameRef.current = nextGame;
     setGame(nextGame);
-    setRenderFrame({ visualPlayers: toVisualPlayers(nextGame.players), viewX: 0, viewY: 0 });
+    // Snap camera to the player's initial position (avoid pan from x=0).
+    const rArena = mapFromState(nextGame);
+    const rPlayer = nextGame.players.find((p) => p.id === myPlayerId) ?? nextGame.players[0];
+    const rViewX = clampView(rPlayer.x + PLAYER_W / 2 - cameraWidth / 2, rArena.width, cameraWidth);
+    const rViewY = clampViewY(rPlayer.y + PLAYER_H / 2 - ARENA_HEIGHT / 2, rArena, ARENA_HEIGHT);
+    setRenderFrame({ visualPlayers: toVisualPlayers(nextGame.players), viewX: rViewX, viewY: rViewY });
     setStatus(`地图已切换: ${chosenMap.name}`);
   }
 
