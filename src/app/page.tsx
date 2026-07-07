@@ -1538,6 +1538,8 @@ export default function Home() {
   const mounted = useSyncExternalStore(emptySubscribe, isClient, isServer);
 
   const [role, setRole] = useState<Role>("menu");
+  const roleRef = useRef<Role>(role);
+  useEffect(() => { roleRef.current = role; }, [role]);
   const [status, setStatus] = useState("输入昵称后创建或加入房间");
   const [nickname, setNickname] = useState("玩家");
   const [roomId, setRoomId] = useState("");
@@ -1894,7 +1896,7 @@ export default function Home() {
       const isTypingTarget =
         target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
       if (isTypingTarget) return;
-      if (role === "menu") return;
+      if (roleRef.current === "menu") return;
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.type === "keydown") setShowLeaderboard((v) => !v);
