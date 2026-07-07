@@ -1886,7 +1886,8 @@ export default function Home() {
     const resetInput = () => {
       localInputRef.current = initialInput();
     };
-    // Tab toggles the leaderboard overlay (only in-game).
+    // Tab toggles the leaderboard overlay (only in-game). Use capture phase
+    // so preventDefault runs before the browser's focus-shift default action.
     const onTab = (ev: KeyboardEvent) => {
       if (ev.code !== "Tab") return;
       const target = ev.target as HTMLElement | null;
@@ -1895,17 +1896,18 @@ export default function Home() {
       if (isTypingTarget) return;
       if (role === "menu") return;
       ev.preventDefault();
+      ev.stopPropagation();
       if (ev.type === "keydown") setShowLeaderboard((v) => !v);
     };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
-    window.addEventListener("keydown", onTab);
+    window.addEventListener("keydown", onTab, true);
     window.addEventListener("blur", resetInput);
     document.addEventListener("visibilitychange", resetInput);
     return () => {
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
-      window.removeEventListener("keydown", onTab);
+      window.removeEventListener("keydown", onTab, true);
       window.removeEventListener("blur", resetInput);
       document.removeEventListener("visibilitychange", resetInput);
     };
