@@ -914,3 +914,35 @@ Stage Summary:
 - Tab 切换排行榜表格（名字/击杀/死亡/积分，按积分排序，100分/杀）。
 - 比赛结束覆盖层保留地图选择 + 重新开始。
 - lint 干净，编译通过。
+
+---
+Task ID: 47
+Agent: Z.ai Code (main)
+Task: 移除非深渊长桥预设地图 + 加入深渊长桥（积分模式）。
+
+Work Log:
+- **移除预设地图**：删除 compact、sky、triple_tower，仅保留 wide_void。同时清理残留的旧地图数据。
+- **新增 wide_void_points 地图**：与 wide_void 相同布局，但运行积分模式。
+- **GameState 新增字段**：gameTimer（倒计时）、flagZoneId（当前旗帜平台）、flagSwitchIn（切换倒计时）、flagHolderId（持有者）、flagHoldTimer（持有计时）。
+- **旗帜平台定义**（FLAG_ZONES，9 个）：
+  - 平台 5/6/7/9/10（完整）
+  - 平台 1 的 x=560~720 部分
+  - 平台 3 的 x=1520~1680 和 x=1840~2000 部分
+  - 平台 4 的 x=2500~2620 部分
+- **simulate 积分模式逻辑**：
+  - 倒计时 1200s（20min），归零后 matchEnded=true，winnerId=积分最高者。
+  - 每 90s 随机切换旗帜平台（不重复当前）。
+  - 检测旗帜平台上玩家（整个身体在上面）：仅 1 人时累计计时，满 5s +20 积分，重置计时。0 或 2+ 人时重置。
+  - 击杀仍 +100 积分。积分模式不检查 score 达标。
+- **makeHostGame / startMatchWithMap**：积分模式初始化 gameTimer=1200, flagZoneId 随机, flagSwitchIn=90。
+- **渲染**：
+  - 旗帜平台高亮：琥珀色边框 + 半透明背景 + 🚩 图标 + 持有计时（x/5s）。
+  - 顶部居中倒计时（mm:ss 格式）。
+  - 比赛结束：显示完整排行榜表格（名字/击杀/死亡/积分）+ 地图选择/重新开始。
+- `npx eslint` → 0 error。编译通过。
+
+Stage Summary:
+- 预设地图：仅 wide_void + wide_void_points。
+- 积分模式：20min 倒计时 + 旗帜平台（90s 切换，站 5s +20 分）+ 击杀 100 分。
+- 旗帜高亮 + 倒计时显示 + 结束排行榜。
+- lint 干净，编译通过。

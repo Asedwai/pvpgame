@@ -61,6 +61,12 @@ type GameState = {
   matchEnded: boolean;
   winnerId: number | null;
   players: PlayerState[];
+  // Points mode fields (only used by wide_void_points map).
+  gameTimer: number;          // seconds remaining (counts down from 1200).
+  flagZoneId: number;         // current flag platform zone index (0-8), -1 = none.
+  flagSwitchIn: number;       // seconds until next flag switch.
+  flagHolderId: number | null; // player id currently holding the flag, null if contested/empty.
+  flagHoldTimer: number;      // seconds the holder has been alone on the flag platform.
 };
 
 type NetInputMessage = {
@@ -135,6 +141,27 @@ const DASH_HIT_STUN = 0.5;
 const KILL_CREDIT_TIME = 4;
 const MAX_PLAYERS = 6;
 
+// Points mode: flag platform zones for wide_void / wide_void_points.
+// Each zone is a rect (x, y, w, h) on a platform that can hold the flag.
+// 9 zones total, derived from the user's specification:
+//   Platforms 5,6,7,9,10 (indices 4-9 in the 0-based platform array, minus platform 8)
+//   Plus partial sections of platforms 1, 3, 4.
+const FLAG_ZONES: Platform[] = [
+  { x: 560, y: 400, w: 160, h: 16 },    // platform 5 (full)
+  { x: 980, y: 380, w: 180, h: 16 },    // platform 6 (full)
+  { x: 1360, y: 340, w: 180, h: 16 },   // platform 7 (full)
+  { x: 2160, y: 360, w: 180, h: 16 },   // platform 9 (full)
+  { x: 2500, y: 420, w: 140, h: 16 },   // platform 10 (full)
+  { x: 560, y: 500, w: 160, h: 20 },    // platform 1, x=560~720
+  { x: 1520, y: 500, w: 160, h: 20 },   // platform 3, x=1520~1680
+  { x: 1840, y: 500, w: 160, h: 20 },   // platform 3, x=1840~2000
+  { x: 2500, y: 500, w: 120, h: 20 },   // platform 4, x=2500~2620
+];
+const POINTS_GAME_DURATION = 1200; // 20 minutes in seconds
+const FLAG_SWITCH_INTERVAL = 90;  // seconds between flag switches
+const FLAG_HOLD_TIME = 5;         // seconds to hold flag alone for +20 points
+const FLAG_HOLD_REWARD = 20;      // points awarded per successful hold
+
 const CAMERA_DEFAULT_VIEW_WIDTH = 980;
 const CAMERA_MAX_SPEED = 860;
 const NET_STEP = 1 / 60;
@@ -200,74 +227,6 @@ const ROOM_STALE_MS = 12_000;
 
 const MAPS: ArenaMap[] = [
   {
-    id: "compact",
-    name: "紧凑乱斗",
-    width: 1680,
-    wallLeft: true,
-    wallRight: true,
-    spawns: [
-      { x: 70, y: 470 - PLAYER_H },
-      { x: 35, y: 330 - PLAYER_H },
-      { x: 95, y: 330 - PLAYER_H },
-      { x: 340, y: 470 - PLAYER_H },
-      { x: 1170, y: 470 - PLAYER_H },
-      { x: 1290, y: 360 - PLAYER_H },
-      { x: 1470, y: 305 - PLAYER_H },
-      { x: 1600, y: 470 - PLAYER_H },
-    ],
-    platforms: [
-      { x: 0, y: 470, w: 140, h: 90 },
-      { x: 320, y: 470, w: 220, h: 90 },
-      { x: 650, y: 470, w: 350, h: 90 },
-      { x: 1090, y: 470, w: 150, h: 90 },
-      { x: 1590, y: 470, w: 90, h: 90 },
-      { x: 0, y: 330, w: 150, h: 16 },
-      { x: 400, y: 390, w: 140, h: 16 },
-      { x: 760, y: 350, w: 170, h: 16 },
-      { x: 1020, y: 300, w: 170, h: 16 },
-      { x: 1270, y: 360, w: 180, h: 16 },
-      { x: 1360, y: 470, w: 90, h: 90 },
-      { x: 1450, y: 305, w: 130, h: 16 },
-    ],
-  },
-  {
-    id: "sky",
-    name: "空中断层",
-    width: 1680,
-    wallLeft: true,
-    wallRight: true,
-    spawns: [
-      { x: 110, y: 500 - PLAYER_H },
-      { x: 170, y: 500 - PLAYER_H },
-      { x: 390, y: 500 - PLAYER_H },
-      { x: 450, y: 500 - PLAYER_H },
-      { x: 690, y: 500 - PLAYER_H },
-      { x: 750, y: 500 - PLAYER_H },
-    ],
-    platforms: [
-      { x: 80, y: 500, w: 180, h: 18 },
-      { x: 360, y: 500, w: 170, h: 18 },
-      { x: 660, y: 500, w: 190, h: 18 },
-      { x: 980, y: 500, w: 170, h: 18 },
-      { x: 1270, y: 500, w: 180, h: 18 },
-      { x: 1510, y: 500, w: 150, h: 18 },
-      { x: 230, y: 390, w: 130, h: 16 },
-      { x: 540, y: 390, w: 130, h: 16 },
-      { x: 860, y: 390, w: 130, h: 16 },
-      { x: 1170, y: 390, w: 130, h: 16 },
-      { x: 1450, y: 390, w: 120, h: 16 },
-      { x: 150, y: 280, w: 120, h: 16 },
-      { x: 460, y: 280, w: 120, h: 16 },
-      { x: 760, y: 280, w: 120, h: 16 },
-      { x: 1060, y: 280, w: 120, h: 16 },
-      { x: 1350, y: 280, w: 120, h: 16 },
-      { x: 300, y: 170, w: 110, h: 16 },
-      { x: 610, y: 170, w: 110, h: 16 },
-      { x: 920, y: 170, w: 110, h: 16 },
-      { x: 1220, y: 170, w: 110, h: 16 },
-    ],
-  },
-  {
     id: "wide_void",
     name: "深渊长桥",
     width: 3200,
@@ -299,72 +258,46 @@ const MAPS: ArenaMap[] = [
     ],
   },
   {
-    // 1.5× the width of wide_void (3200 → 4800). Strictly three layers:
-    // bottom (y=500), middle (y=370), top (y=240). Region flavor comes from
-    // platform shape/spacing, not extra heights. No spikes, no side walls.
-    id: "triple_tower",
-    name: "三层深渊",
-    width: 4800,
+    // Same layout as wide_void, but runs in points mode (20min timer + flag platform).
+    id: "wide_void_points",
+    name: "深渊长桥（积分模式）",
+    width: 3200,
     wallLeft: false,
     wallRight: false,
     spawns: [
-      { x: 360, y: 500 - PLAYER_H },
-      { x: 460, y: 500 - PLAYER_H },
-      { x: 1860, y: 500 - PLAYER_H },
-      { x: 1960, y: 500 - PLAYER_H },
-      { x: 3260, y: 500 - PLAYER_H },
-      { x: 3360, y: 500 - PLAYER_H },
-      { x: 4260, y: 500 - PLAYER_H },
-      { x: 4360, y: 500 - PLAYER_H },
+      { x: 420, y: 500 - PLAYER_H },
+      { x: 520, y: 500 - PLAYER_H },
+      { x: 1320, y: 500 - PLAYER_H },
+      { x: 1420, y: 500 - PLAYER_H },
+      { x: 2320, y: 500 - PLAYER_H },
+      { x: 2420, y: 500 - PLAYER_H },
     ],
     platforms: [
-      // ===== Bottom layer (y=500): bridges with varied gaps =====
-      // Zone A — two medium bridges
-      { x: 200, y: 500, w: 360, h: 20 },
-      { x: 720, y: 500, w: 280, h: 20 },
-      // Zone B — long bridge + wide gap (punishing)
-      { x: 1180, y: 500, w: 420, h: 20 },
-      { x: 1820, y: 500, w: 360, h: 20 },
-      // Zone C — short islands
-      { x: 2360, y: 500, w: 200, h: 20 },
-      { x: 2740, y: 500, w: 200, h: 20 },
-      { x: 3120, y: 500, w: 200, h: 20 },
-      // Zone D — solid ground
-      { x: 3520, y: 500, w: 420, h: 20 },
-      { x: 4080, y: 500, w: 420, h: 20 },
-
-      // ===== Middle layer (y=370): sparse, offset from bottom =====
-      { x: 460, y: 370, w: 180, h: 16 },
-      { x: 1000, y: 370, w: 160, h: 16 },
-      { x: 1500, y: 370, w: 180, h: 16 },
-      { x: 2080, y: 370, w: 160, h: 16 },
-      { x: 2560, y: 370, w: 160, h: 16 },
-      { x: 3020, y: 370, w: 160, h: 16 },
-      { x: 3500, y: 370, w: 180, h: 16 },
-      { x: 4120, y: 370, w: 200, h: 16 },
-
-      // ===== Top layer (y=240): sparse perches =====
-      { x: 640, y: 240, w: 160, h: 16 },
-      { x: 1400, y: 240, w: 160, h: 16 },
-      { x: 2200, y: 240, w: 160, h: 16 },
-      { x: 2840, y: 240, w: 160, h: 16 },
-      { x: 3800, y: 240, w: 180, h: 16 },
-      { x: 4380, y: 240, w: 200, h: 16 },
+      { x: 260, y: 500, w: 460, h: 20 },
+      { x: 860, y: 500, w: 520, h: 20 },
+      { x: 1520, y: 500, w: 480, h: 20 },
+      { x: 2140, y: 500, w: 480, h: 20 },
+      { x: 560, y: 400, w: 160, h: 16 },
+      { x: 980, y: 380, w: 180, h: 16 },
+      { x: 1360, y: 340, w: 180, h: 16 },
+      { x: 1760, y: 300, w: 180, h: 16 },
+      { x: 2160, y: 360, w: 180, h: 16 },
+      { x: 2500, y: 420, w: 140, h: 16 },
+      { x: 740, y: 250, w: 150, h: 16 },
+      { x: 1160, y: 220, w: 150, h: 16 },
+      { x: 1580, y: 210, w: 150, h: 16 },
+      { x: 2000, y: 240, w: 150, h: 16 },
     ],
   },
 ];
 
-const EDITOR_BLOCKS: { id: TileId; name: string; category: string }[] = [
-  { id: 1, name: "重生锚", category: "复活" },
-  { id: 2, name: "砖头", category: "障碍" },
-  { id: 3, name: "上半砖", category: "障碍" },
-  { id: 4, name: "下半砖", category: "障碍" },
-  { id: 5, name: "左半砖", category: "障碍" },
-  { id: 6, name: "右半砖", category: "障碍" },
-  { id: 7, name: "上尖刺", category: "陷阱" },
-  { id: 8, name: "下尖刺", category: "陷阱" },
-  { id: 9, name: "左尖刺", category: "陷阱" },
-  { id: 10, name: "右尖刺", category: "陷阱" },
+const EDITOR_BLOCKS: { id: EditorTileId; name: string; category: string }[] = [
+  { id: 1, name: "重生锚", category: "旗帜" },
+  { id: 2, name: "砖头", category: "障碍物" },
+  { id: 3, name: "上尖刺", category: "陷阱" },
+  { id: 4, name: "下尖刺", category: "陷阱" },
+  { id: 5, name: "左尖刺", category: "陷阱" },
+  { id: 6, name: "右尖刺", category: "陷阱" },
 ];
 
 const inputMap: Record<string, keyof InputState> = {
@@ -744,12 +677,18 @@ function makePlayer(id: number, name: string, mapId: string, mapOverride?: Arena
 
 function makeHostGame(hostName: string, mapId: string, customMapCode: string | null = null): GameState {
   const arena = customMapCode ? buildArenaMapFromTileCode(customMapCode) ?? getMapById(mapId) : getMapById(mapId);
+  const isPointsMode = mapId === "wide_void_points";
   return {
     mapId,
     customMapCode,
     matchEnded: false,
     winnerId: null,
     players: [makePlayer(1, hostName, mapId, arena)],
+    gameTimer: isPointsMode ? 1200 : 0,
+    flagZoneId: isPointsMode ? Math.floor(Math.random() * 9) : -1,
+    flagSwitchIn: 90,
+    flagHolderId: null,
+    flagHoldTimer: 0,
   };
 }
 
@@ -1397,12 +1336,18 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
   }
 
   const map = mapFromState(state);
+  const isPointsMode = state.mapId === "wide_void_points";
   const next: GameState = {
     mapId: state.mapId,
     customMapCode: state.customMapCode,
     matchEnded: state.matchEnded,
     winnerId: state.winnerId,
     players: state.players.map((p) => ({ ...p })),
+    gameTimer: state.gameTimer,
+    flagZoneId: state.flagZoneId,
+    flagSwitchIn: state.flagSwitchIn,
+    flagHolderId: state.flagHolderId,
+    flagHoldTimer: state.flagHoldTimer,
   };
   const prevPosById = new Map(next.players.map((p) => [p.id, { x: p.x, y: p.y }]));
 
@@ -1441,10 +1386,81 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
       };
     });
 
-    const winner = next.players.find((p) => p.score >= SCORE_TO_WIN);
-    if (winner) {
+    // Only check score-based win for non-points mode.
+    if (!isPointsMode) {
+      const winner = next.players.find((p) => p.score >= SCORE_TO_WIN);
+      if (winner) {
+        next.matchEnded = true;
+        next.winnerId = winner.id;
+      }
+    }
+  }
+
+  // --- Points mode logic ---
+  if (isPointsMode && !next.matchEnded) {
+    // Countdown game timer.
+    next.gameTimer = Math.max(0, next.gameTimer - dt);
+    if (next.gameTimer <= 0) {
       next.matchEnded = true;
-      next.winnerId = winner.id;
+      // Winner = highest points.
+      let bestPoints = -1;
+      let bestId: number | null = null;
+      for (const pl of next.players) {
+        if (pl.points > bestPoints) {
+          bestPoints = pl.points;
+          bestId = pl.id;
+        }
+      }
+      next.winnerId = bestId;
+    }
+
+    // Flag platform switching.
+    next.flagSwitchIn -= dt;
+    if (next.flagSwitchIn <= 0) {
+      next.flagSwitchIn = FLAG_SWITCH_INTERVAL;
+      // Pick a new flag zone != current.
+      let newZone = next.flagZoneId;
+      while (newZone === next.flagZoneId) {
+        newZone = Math.floor(Math.random() * FLAG_ZONES.length);
+      }
+      next.flagZoneId = newZone;
+      next.flagHolderId = null;
+      next.flagHoldTimer = 0;
+    }
+
+    // Check who is standing on the flag platform (entire body on it).
+    const zone = FLAG_ZONES[next.flagZoneId];
+    if (zone) {
+      const onFlag: number[] = [];
+      for (const pl of next.players) {
+        // Entire body must be on the flag zone.
+        if (pl.x >= zone.x && pl.x + PLAYER_W <= zone.x + zone.w &&
+            Math.abs(pl.y + PLAYER_H - zone.y) <= 6) {
+          onFlag.push(pl.id);
+        }
+      }
+      if (onFlag.length === 1) {
+        // Exactly one player on the flag.
+        if (next.flagHolderId === onFlag[0]) {
+          // Same holder — accumulate timer.
+          next.flagHoldTimer += dt;
+          if (next.flagHoldTimer >= FLAG_HOLD_TIME) {
+            // Award points.
+            next.players = next.players.map((pl) =>
+              pl.id === onFlag[0] ? { ...pl, points: pl.points + FLAG_HOLD_REWARD } : pl,
+            );
+            next.flagHoldTimer = 0; // reset for next 5s
+          }
+        } else {
+          // New holder — reset timer.
+          next.flagHolderId = onFlag[0];
+          next.flagHoldTimer = 0;
+        }
+      } else {
+        // 0 or 2+ players — reset.
+        next.flagHolderId = null;
+        next.flagHoldTimer = 0;
+      }
     }
   }
 
@@ -2400,12 +2416,18 @@ export default function Home() {
       const fresh = makePlayer(p.id, p.name, chosenMap.id, chosenMap);
       return fresh;
     });
+    const isPointsMode = chosenMap.id === "wide_void_points";
     const nextGame: GameState = {
       mapId: chosenMap.id,
       customMapCode: null,
       matchEnded: false,
       winnerId: null,
       players: refreshedPlayers,
+      gameTimer: isPointsMode ? POINTS_GAME_DURATION : 0,
+      flagZoneId: isPointsMode ? Math.floor(Math.random() * FLAG_ZONES.length) : -1,
+      flagSwitchIn: FLAG_SWITCH_INTERVAL,
+      flagHolderId: null,
+      flagHoldTimer: 0,
     };
     gameRef.current = nextGame;
     setGame(nextGame);
@@ -3012,6 +3034,12 @@ export default function Home() {
           <>
             <div ref={arenaRef} className="relative h-[560px] w-full overflow-hidden rounded-md border border-zinc-800 bg-zinc-900">
               <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(14,22,40,0.8),rgba(10,10,10,0.6))]" />
+              {/* Game timer (points mode) */}
+              {activeGame.mapId === "wide_void_points" && !activeGame.matchEnded && (
+                <div className="absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-md bg-black/70 px-4 py-1 text-lg font-mono font-bold text-amber-300">
+                  {Math.floor(activeGame.gameTimer / 60)}:{String(Math.floor(activeGame.gameTimer % 60)).padStart(2, "0")}
+                </div>
+              )}
 
               <div
                 className="absolute left-0 top-0 will-change-transform"
@@ -3028,6 +3056,20 @@ export default function Home() {
                 {currentMap.platforms.map((p, idx) => (
                   <div key={idx} className="absolute bg-zinc-700" style={{ left: p.x, top: p.y, width: p.w, height: p.h }} />
                 ))}
+                {/* Flag platform highlight (points mode) */}
+                {activeGame.mapId === "wide_void_points" && activeGame.flagZoneId >= 0 && activeGame.flagZoneId < FLAG_ZONES.length && (() => {
+                  const fz = FLAG_ZONES[activeGame.flagZoneId];
+                  return (
+                    <div
+                      className="absolute border-2 border-amber-400 bg-amber-400/20"
+                      style={{ left: fz.x, top: fz.y - 30, width: fz.w, height: fz.h + 30 }}
+                    >
+                      <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-full whitespace-nowrap text-xs font-bold text-amber-300">
+                        🚩 {Math.ceil(activeGame.flagHoldTimer)}s / {FLAG_HOLD_TIME}s
+                      </div>
+                    </div>
+                  );
+                })()}
                 {(currentMap.spikes ?? []).map((sp, idx) => (
                   <div
                     key={`sp-${idx}`}
@@ -3069,9 +3111,32 @@ export default function Home() {
                 return <div className="absolute left-0 top-0 h-full w-full">{renderPlayerBody(localSelf, screenX, screenY)}</div>;
               })()}
               {activeGame.matchEnded && (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/55 text-center">
-                  <div className="space-y-2">
+                <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-center">
+                  <div className="space-y-4">
                     <div className="text-3xl font-bold text-amber-300">{winner ? `${winner.name} 获胜` : "对局结束"}</div>
+                    {/* Leaderboard on match end */}
+                    <table className="mx-auto text-sm text-zinc-200">
+                      <thead>
+                        <tr className="border-b border-zinc-700 text-zinc-400">
+                          <th className="px-3 py-1 text-left">#</th>
+                          <th className="px-3 py-1 text-left">名字</th>
+                          <th className="px-3 py-1 text-right">击杀</th>
+                          <th className="px-3 py-1 text-right">死亡</th>
+                          <th className="px-3 py-1 text-right">积分</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leaderboard.map((p, idx) => (
+                          <tr key={p.id} className={p.id === myPlayerId ? "text-amber-300" : ""}>
+                            <td className="px-3 py-1">{idx + 1}</td>
+                            <td className="px-3 py-1">{p.name}</td>
+                            <td className="px-3 py-1 text-right">{p.score}</td>
+                            <td className="px-3 py-1 text-right">{p.deaths}</td>
+                            <td className="px-3 py-1 text-right">{p.points}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                     {role === "host" ? (
                       <div className="flex items-center justify-center gap-2 pt-2">
                         <select
