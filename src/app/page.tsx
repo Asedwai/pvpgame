@@ -695,37 +695,49 @@ function makeHostGame(hostName: string, mapId: string, customMapCode: string | n
   };
 }
 
-function respawnPlayer(player: PlayerState, map: ArenaMap) {
-  const spawn = getSpawnFromMap(player.id - 1, map, true);
-  player.spawnX = spawn.x;
-  player.spawnY = spawn.y;
-  player.x = spawn.x;
-  // Preset maps spawn 260px above and fall in (visual effect). Custom maps
-  // (from the tile editor) spawn directly at the anchor — they may have no
-  // platform below the spawn, so falling would cause infinite death loops.
-  player.y = map.id === "custom" ? spawn.y : spawn.y - 260;
+// Start the respawn wait phase: player is hidden and frozen for RESPAWN_WAIT
+// seconds. The actual position teleport happens in finishRespawn once the
+// timer expires.
+const RESPAWN_WAIT = 3;
+
+function startRespawn(player: PlayerState) {
+  player.respawnWait = RESPAWN_WAIT;
   player.vx = 0;
   player.vy = 0;
-  // Respawn fully resets every skill cooldown so the player can fight back immediately.
-  player.punchCd = 0;
-  player.hookCd = 0;
   player.stunLeft = 0;
   player.lastHitBy = null;
   player.lastHitLeft = 0;
   player.respawnTick += 1;
-  player.respawnWait = 3; // 3-second respawn delay
   player.punchHeld = false;
   player.hookHeld = false;
   player.hookPullLeft = 0;
+  player.dashLeft = 0;
+  player.dashHeld = false;
+  player.dashFx = 0;
+  player.punchFx = 0;
+  player.hookFx = 0;
+  // Move player far off-screen so they're invisible during the wait.
+  player.x = -9999;
+  player.y = -9999;
+}
+
+function finishRespawn(player: PlayerState, map: ArenaMap) {
+  const spawn = getSpawnFromMap(player.id - 1, map, true);
+  player.spawnX = spawn.x;
+  player.spawnY = spawn.y;
+  player.x = spawn.x;
+  player.y = map.id === "custom" ? spawn.y : spawn.y - 260;
+  player.vx = 0;
+  player.vy = 0;
+  player.respawnWait = 0;
+  player.punchCd = 0;
+  player.hookCd = 0;
+  player.dashCd = 0;
   player.hookTargetX = spawn.x;
   player.hookTargetY = spawn.y;
   player.coyoteLeft = 0;
   player.jumpBufferLeft = 0;
   player.jumpHeld = false;
-  player.dashCd = 0;
-  player.dashLeft = 0;
-  player.dashHeld = false;
-  player.dashFx = 0;
 }
 
 function overlap(a: PlayerState, b: PlayerState): boolean {
@@ -848,11 +860,17 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
     player.dashCd = DASH_COOLDOWN;
   }
 
-  // During respawn wait, the player is frozen (no movement, no gravity, no input).
+  // During respawn wait, the player is hidden and frozen. When the timer
+  // expires, teleport to the spawn point and resume normal play.
   if (player.respawnWait > 0) {
-    player.vx = 0;
-    player.vy = 0;
-    player.onGround = false;
+    if (player.respawnWait <= dt) {
+      // Timer about to expire — finish respawn (teleport to spawn).
+      finishRespawn(player, map);
+    } else {
+      player.vx = 0;
+      player.vy = 0;
+      player.onGround = false;
+    }
     return null;
   }
 
@@ -1011,7 +1029,7 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
   const deathY = Math.max(ARENA_HEIGHT + 320, mapBottom + 320);
   if (player.y > deathY || outLeftVoid || outRightVoid || touchSpike) {
     const killerId = player.lastHitLeft > 0 ? player.lastHitBy : null;
-    respawnPlayer(player, map);
+    startRespawn(player);
     // Return a sentinel to distinguish "died without killer" from "didn't die".
     // We use -1 to mean "died, no killer". null still means "didn't die".
     return killerId ?? -1;
@@ -3131,6 +3149,15 @@ export default function Home() {
                 const screenY = worldY - viewY;
                 return <div className="absolute left-0 top-0 h-full w-full">{renderPlayerBody(localSelf, screenX, screenY)}</div>;
               })()}
+              {/* Respawn countdown overlay */}
+              {localSelf && localSelf.respawnWait > 0 && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+                  <div className="text-center">
+                    <div className="text-sm text-zinc-400">复活倒计时</div>
+                    <div className="text-5xl font-bold text-amber-300">{Math.ceil(localSelf.respawnWait)}</div>
+                  </div>
+                </div>
+              )}
               {activeGame.matchEnded && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-center">
                   <div className="space-y-4">
