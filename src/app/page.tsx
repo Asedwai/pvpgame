@@ -2836,47 +2836,7 @@ export default function Home() {
               )}
             </div>
           </section>
-        ) : (
-          <section className="flex flex-wrap items-center gap-4 text-sm text-zinc-300">
-            <div>操作: A/D 移动, W 跳跃, J 推, K 钩, L 冲刺</div>
-            <Input
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="修改昵称"
-              className="max-w-[160px] bg-zinc-900 text-sm text-zinc-100 ring-1 ring-zinc-700 placeholder:text-zinc-500"
-            />
-            {myPlayer && (
-              <div>
-                你的冷却: 拳 {myPlayer.punchCd.toFixed(1)}s, 钩 {myPlayer.hookCd.toFixed(1)}s, 冲刺 {myPlayer.dashCd.toFixed(1)}s
-              </div>
-            )}
-            <div>计分规则: 先到 {SCORE_TO_WIN} 杀获胜</div>
-            <div>当前地图: {currentMap.name}</div>
-            {role === "host" && activeGame.matchEnded && (
-              <>
-                <select
-                  value={selectedMapId}
-                  onChange={(e) => setSelectedMapId(e.target.value)}
-                  className={mapSelectSmClass}
-                  aria-label="重新选择地图"
-                >
-                  {MAPS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  onClick={() => startMatchWithMap(selectedMapId)}
-                  className="bg-amber-500 text-zinc-950 hover:bg-amber-400"
-                  size="sm"
-                >
-                  重新开始
-                </Button>
-              </>
-            )}
-          </section>
-        )}
+        ) : null}
 
         {role === "menu" && editorOpen && (
           <div className="fixed inset-0 z-40 flex flex-col bg-zinc-950">
@@ -3160,10 +3120,6 @@ export default function Home() {
           </>
         )}
       </div>
-
-      <footer className="mt-auto border-t border-zinc-800 bg-zinc-950/95 px-4 py-3 text-center text-xs text-zinc-500 backdrop-blur">
-        多人互坑乱斗 · 基于 Next.js 16 + peerjs (WebRTC P2P) · 房主权威 60Hz 模拟 + 客户端插值 · 操作 A/D/W/J/K/L
-      </footer>
     </div>
   );
 }
