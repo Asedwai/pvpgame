@@ -1435,8 +1435,14 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
     if (zone) {
       const onFlag: number[] = [];
       for (const pl of next.players) {
-        // Entire body must be on the flag zone.
-        if (pl.x >= zone.x && pl.x + PLAYER_W <= zone.x + zone.w &&
+        // At least 1/2 of the player body must overlap the flag zone horizontally,
+        // and the player must be standing on the zone's platform.
+        const playerLeft = pl.x;
+        const playerRight = pl.x + PLAYER_W;
+        const overlapLeft = Math.max(playerLeft, zone.x);
+        const overlapRight = Math.min(playerRight, zone.x + zone.w);
+        const overlapW = Math.max(0, overlapRight - overlapLeft);
+        if (overlapW >= PLAYER_W / 2 &&
             Math.abs(pl.y + PLAYER_H - zone.y) <= 6) {
           onFlag.push(pl.id);
         }
