@@ -1888,9 +1888,9 @@ export default function Home() {
     const resetInput = () => {
       localInputRef.current = initialInput();
     };
-    // Tab toggles the leaderboard overlay (only in-game). Use capture phase
-    // so preventDefault runs before the browser's focus-shift default action.
-    const onTab = (ev: KeyboardEvent) => {
+    // Tab shows leaderboard while held (hold-to-show, release-to-hide).
+    // Use capture phase so preventDefault runs before browser focus shift.
+    const onTabDown = (ev: KeyboardEvent) => {
       if (ev.code !== "Tab") return;
       const target = ev.target as HTMLElement | null;
       const isTypingTarget =
@@ -1899,17 +1899,23 @@ export default function Home() {
       if (roleRef.current === "menu") return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (ev.type === "keydown") setShowLeaderboard((v) => !v);
+      setShowLeaderboard(true);
+    };
+    const onTabUp = (ev: KeyboardEvent) => {
+      if (ev.code !== "Tab") return;
+      setShowLeaderboard(false);
     };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
-    window.addEventListener("keydown", onTab, true);
+    window.addEventListener("keydown", onTabDown, true);
+    window.addEventListener("keyup", onTabUp, true);
     window.addEventListener("blur", resetInput);
     document.addEventListener("visibilitychange", resetInput);
     return () => {
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
-      window.removeEventListener("keydown", onTab, true);
+      window.removeEventListener("keydown", onTabDown, true);
+      window.removeEventListener("keyup", onTabUp, true);
       window.removeEventListener("blur", resetInput);
       document.removeEventListener("visibilitychange", resetInput);
     };
@@ -3092,9 +3098,8 @@ export default function Home() {
                 </div>
               )}
               {showLeaderboard && (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/70">
-                  <div className="min-w-[400px] rounded-md border border-zinc-700 bg-zinc-950/95 p-4">
-                    <div className="mb-3 text-center text-sm text-zinc-400">按 Tab 关闭</div>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="min-w-[400px] rounded-md border border-zinc-700 bg-zinc-950 p-4">
                     <table className="w-full text-sm text-zinc-200">
                       <thead>
                         <tr className="border-b border-zinc-700 text-zinc-400">
