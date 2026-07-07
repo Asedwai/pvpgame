@@ -2724,25 +2724,35 @@ export default function Home() {
   return (
     <div className="dark min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4 md:p-6">
-        <header className="flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">多人互坑乱斗</h1>
-            <p className="text-xs text-zinc-400 md:text-sm">
-              WebRTC P2P · 房主权威模拟 60Hz · 客户端插值 · 自定义地图
-            </p>
-          </div>
-          <Button
-            onClick={backToMenu}
-            variant="secondary"
-            className="bg-zinc-800 text-zinc-100 hover:bg-zinc-700"
-          >
-            返回菜单
-          </Button>
-        </header>
+        {role === "menu" && (
+          <>
+            <header className="flex items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight md:text-3xl">多人互坑乱斗</h1>
+                <p className="text-xs text-zinc-400 md:text-sm">
+                  WebRTC P2P · 房主权威模拟 60Hz · 客户端插值 · 自定义地图
+                </p>
+              </div>
+            </header>
 
-        <div className="text-sm text-zinc-300" role="status" aria-live="polite">
-          {status}
-        </div>
+            <div className="text-sm text-zinc-300" role="status" aria-live="polite">
+              {status}
+            </div>
+          </>
+        )}
+
+        {role !== "menu" && (
+          <div className="flex justify-end">
+            <Button
+              onClick={backToMenu}
+              variant="secondary"
+              className="bg-zinc-800 text-zinc-100 hover:bg-zinc-700"
+              size="sm"
+            >
+              返回菜单
+            </Button>
+          </div>
+        )}
 
         {role === "menu" ? (
           <section className="flex flex-wrap items-center gap-3">
