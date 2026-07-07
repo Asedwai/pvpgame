@@ -999,7 +999,9 @@ function updatePlayerPhysics(player: PlayerState, input: InputState, dt: number,
   if (player.y > deathY || outLeftVoid || outRightVoid || touchSpike) {
     const killerId = player.lastHitLeft > 0 ? player.lastHitBy : null;
     respawnPlayer(player, map);
-    return killerId;
+    // Return a sentinel to distinguish "died without killer" from "didn't die".
+    // We use -1 to mean "died, no killer". null still means "didn't die".
+    return killerId ?? -1;
   }
 
   return null;
@@ -1357,9 +1359,9 @@ function simulate(state: GameState, inputs: Record<number, InputState>, dt: numb
   for (const pl of next.players) {
     const killerId = updatePlayerPhysics(pl, inputs[pl.id] ?? initialInput(), dt, map);
     if (killerId !== null) {
-      // pl died — increment deaths.
+      // pl died — increment deaths (killerId is -1 for uncredited deaths).
       deathsByPlayer[pl.id] = (deathsByPlayer[pl.id] ?? 0) + 1;
-      if (killerId !== pl.id) {
+      if (killerId > 0 && killerId !== pl.id) {
         killsByPlayer[killerId] = (killsByPlayer[killerId] ?? 0) + 1;
       }
     }
