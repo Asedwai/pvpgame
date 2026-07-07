@@ -161,7 +161,7 @@ const FLAG_ZONES: Platform[] = [
 ];
 const POINTS_GAME_DURATION = 1200; // 20 minutes in seconds
 const FLAG_SWITCH_INTERVAL = 90;  // seconds between flag switches
-const FLAG_HOLD_TIME = 5;         // seconds to hold flag alone for +20 points
+const FLAG_HOLD_TIME = 3;         // seconds to hold flag alone for +50 points
 const FLAG_HOLD_REWARD = 50;      // points awarded per successful hold
 
 const CAMERA_DEFAULT_VIEW_WIDTH = 980;
